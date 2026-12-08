@@ -79,7 +79,7 @@ test_that("get_enriched() is an enrichResult-only filter", {
         organism = "human",
         setType = "TEST",
         geneSets = list(Top = c("GeneA", "GeneB")),
-        geneList = structure(c(2, -2), .Names = c("GeneA", "GeneB")),
+        geneList = structure(c(2, -2), names = c("GeneA", "GeneB")),
         keytype = "SYMBOL",
         permScores = matrix(numeric(0), nrow = 0, ncol = 0),
         params = list(pvalueCutoff = 1, qvalueCutoff = 1),

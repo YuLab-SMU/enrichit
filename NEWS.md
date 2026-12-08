@@ -1,3 +1,8 @@
+
+# enrichit 0.2.7.001
+
+- `setReadable()` gains a `gene2Symbol` argument: a two-column data.frame (or named character vector) can now supply the ID-to-symbol mapping without an `OrgDb`, e.g. for custom-organism annotations, keeping unmapped IDs unchanged (enrichplot#275) (2026-12-08)
+
 # enrichit 0.2.7
 
 - GSEA no longer turns a degenerate input into a silently useless table: `eps` outside `[0, 1]` is

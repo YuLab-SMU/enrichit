@@ -4,22 +4,39 @@
 \alias{setReadable}
 \title{setReadable}
 \usage{
-setReadable(x, OrgDb, keyType = "auto", toType = "SYMBOL")
+setReadable(
+  x,
+  OrgDb = NULL,
+  keyType = "auto",
+  toType = "SYMBOL",
+  gene2Symbol = NULL
+)
 }
 \arguments{
 \item{x}{enrichResult Object}
 
-\item{OrgDb}{OrgDb}
+\item{OrgDb}{OrgDb; not needed when \code{gene2Symbol} is supplied.}
 
 \item{keyType}{keyType of gene}
 
-\item{toType}{ID type of the output}
+\item{toType}{ID type of the output (ignored when \code{gene2Symbol} is supplied).}
+
+\item{gene2Symbol}{optional named character vector (names are gene IDs) or
+two-column data.frame (gene ID, symbol) giving the ID-to-symbol mapping.
+For a data.frame with columns \code{GeneID} and \code{NAME} those columns are used;
+otherwise the first two columns are used. Rows with missing values are
+dropped and duplicate IDs keep their first mapping.}
 }
 \value{
 enrichResult Object
 }
 \description{
 mapping geneID to gene Symbol
+}
+\details{
+\code{gene2Symbol} supplies an external ID-to-symbol mapping for organisms without
+an \code{OrgDb}. Gene IDs missing from the mapping are kept unchanged, as in
+\code{\link[=EXTID2NAME]{EXTID2NAME()}}.
 }
 \author{
 Guangchuang Yu
