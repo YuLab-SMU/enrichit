@@ -1,3 +1,7 @@
+# enrichit 0.2.7.003
+
+- `qvalue` no longer calls nearly every term significant on random gene lists; the estimate uses a fixed lambda instead of depending on the upper tail of the p-value distribution (2026-12-09)
+
 # enrichit 0.2.7.002
 
 - GSEA and ORA now agree when no term passes the cutoff: both return an empty result object instead of `NULL`, so downstream code can inspect the result normally. Bad input (no mappable gene, no gene set in the size range) still returns `NULL` (2026-12-09)

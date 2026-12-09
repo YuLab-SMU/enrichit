@@ -45,48 +45,27 @@ calculate_qvalue <- function(pvals) {
         return(qv)
     }
 
-    qobj <- NULL
-    last_err <- NULL
-    try_qvalue <- function(expr) {
-        tryCatch(expr, error = function(e) {
-            last_err <<- e
-            NULL
-        })
-    }
+    ## One fixed lambda for every result table. The default smoother estimates
+    ## pi0 from the upper tail of the p-value distribution, but ORA drops
+    ## Count == 0 rows (p = 1), which removes that tail: pi0 collapses toward 0
+    ## and nearly every term looks significant on a random gene list. A fixed
+    ## lambda has no upper-tail dependence, and it also removes the old switch
+    ## between estimation methods that hinged on whether a single p-value
+    ## reached 0.95 (enrichit#5). lambda = 0.05 is the value DOSE used.
+    qobj <- tryCatch(qvalue::qvalue(p, lambda = 0.05),
+                     error = function(e) e)
 
-    qobj <- try_qvalue(qvalue::qvalue(p))
-    if (!inherits(qobj, "qvalue")) {
-        qobj <- try_qvalue(qvalue::qvalue(p, lambda = 0.05, pi0.method = "bootstrap"))
-    }
-    if (!inherits(qobj, "qvalue")) {
-        qobj <- try_qvalue(qvalue::qvalue(p, lambda = seq(0, 0.9, 0.05), pi0.method = "bootstrap"))
-    }
-    if (!inherits(qobj, "qvalue")) {
-        qobj <- try_qvalue(qvalue::qvalue(p, lambda = seq(0, 0.95, 0.05), pi0.method = "bootstrap"))
-    }
-
-    if (inherits(qobj, "qvalue")) {
-        qv[ok] <- qobj$qvalues
+    if (inherits(qobj, "error")) {
+        ## A message, not a warning: q-value estimation can legitimately fail
+        ## when every p-value is below lambda. Every gene set was still tested,
+        ## p.adjust is still valid, and the NA column makes the failure visible.
+        message("qvalue::qvalue() could not estimate q-values; the qvalue column is NA ",
+                "and p.adjust is unaffected. Reason: ", conditionMessage(qobj))
         return(qv)
     }
 
-    ## A message, not a warning. q-value estimation legitimately fails when the
-    ## p-values are all small and nearly equal (p * n / rank is then constant, so
-    ## qvalue's spline fit has no variance to smooth). Nothing is wrong with the
-    ## call: every gene set was still tested, p.adjust is still valid, and the
-    ## result table itself shows the NA column. A warning says "look at this,
-    ## something may be off"; a documented limitation of Storey's pi0 estimator is
-    ## not that, and it fired once per result construction -- at eight call sites
-    ## -- which in a test suite buries the diagnostics that do matter
-    ## (measured 2026-10-27: one message per as_enrichResult(), none on print).
-    reason <- if (inherits(last_err, "error")) {
-        conditionMessage(last_err)
-    } else {
-        "the p-value distribution does not allow it (all p-values are close together)"
-    }
-    message("qvalue::qvalue() could not estimate q-values; the qvalue column is NA ",
-            "and p.adjust is unaffected. Reason: ", reason)
-    return(qv)
+    qv[ok] <- qobj$qvalues
+    qv
 }
 
 get_geneSet_index <- function(geneSets, minGSSize, maxGSSize) {

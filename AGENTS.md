@@ -85,8 +85,11 @@ export R_LIBS_USER=~/Rlib    # 本机必须，否则依赖被误判缺失
   构造时已应用）。`get_enriched()` 只服务 `enrichResult`，别写成"两类共用"。
 - **`eps` 是"最小可估 p 值"的下限，不是容差**：只有进 multilevel 精算的集合碰到它，
   弱集合走 simple 分支不受影响 —— 复现 eps 问题必须用强富集集合。
-- **q-value 估不出来是数据形态问题**（p 值都小且接近 → `p*n/rank` 恒定 → spline 无方差可平滑），
-  只影响 `qvalue` 列，`p.adjust` 正常，所以用 `message()` 而非 `warning()`。
+- **ORA 的 qvalue 统一用固定 λ=0.05**（enrichit#5, 2026-12-09）：默认 smoother 从 p 值上端估 π₀，
+  而 ORA 丢掉 `Count==0`（p=1）行会截掉上端 → π₀ 塌到 ~0 → 随机列表几乎每个 term 都 q≤0.2；
+  且是否报错曾取决于有没有单个 p≥0.95。现在所有表统一 `qvalue(p, lambda=0.05)`，不按上端切方法。
+  已知残留：集合全很小、过滤后 p 全 <0.05 时 π₀=0 → q 列全 NA（要消除只能走 π₀=1 / 方案 3）。
+- **q-value 估不出来只影响 `qvalue` 列**，`p.adjust` 正常，所以用 `message()` 而非 `warning()`。
   ⚠ 理由**别写成"每次 print 都刷屏"**：`calculate_qvalue()` 只在**构造时**调用（7 处），
   实测 `as_enrichResult()` 发 1 条、同一对象 `print()`/`show()`/`as.data.frame()` 各 0 条。
 - **NSEA 的置换只重排基因名**，`sum(geneList[common])` 是不变量，普通输入到不了退化分支；
