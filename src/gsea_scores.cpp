@@ -23,6 +23,20 @@ Rcpp::DataFrame gsea_scores_cpp(const Rcpp::NumericVector& stats,
         x[i] = i + 1;
     }
 
+    // All hits have zero weight: there is no enrichment to draw. Keep the
+    // curve consistent with the ES sentinel (gsea_es_all_cpp returns 0 and
+    // gsea_leading_edge_details returns an empty leading edge) instead of
+    // drawing a spurious miss-only curve.
+    if (N_R == 0) {
+        Rcpp::NumericVector flat(N, 0.0);
+        Rcpp::IntegerVector none(N, 0);
+        return Rcpp::DataFrame::create(
+            Rcpp::Named("x") = x,
+            Rcpp::Named("runningScore") = flat,
+            Rcpp::Named("position") = none
+        );
+    }
+
     double P_hit = 0.0;
     double P_miss = 0.0;
     double N_miss = (double)(N - N_H);

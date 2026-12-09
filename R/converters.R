@@ -138,14 +138,24 @@ as_enrichResult.default <- function(
     }
     ## otherwise keep as-is: character "k/n" or numeric ratios both supported
 
-    ## BgRatio (only from user-provided gene sets)
+    ## BgRatio (only from user-provided gene sets). `.finalize_ids()` may
+    ## have renamed duplicate result IDs (T1 -> T1, T1.1) while the gene set
+    ## names stayed put. Indexing geneSets by an unmatched ID returns NULL,
+    ## whose length is 0, which used to fabricate a "0/N" background and an
+    ## infinite RichFactor. Unmatched rows stay NA.
     if (is.null(df$BgRatio) && length(geneSets_norm) > 0) {
         if (is.null(universe)) {
             universe <- unique(unlist(geneSets_norm))
         }
         df$BgRatio <- vapply(
             df$ID,
-            function(i) paste0(length(geneSets_norm[[i]]), "/", length(universe)),
+            function(i) {
+                if (i %in% names(geneSets_norm)) {
+                    paste0(length(geneSets_norm[[i]]), "/", length(universe))
+                } else {
+                    NA_character_
+                }
+            },
             character(1)
         )
     }
@@ -161,7 +171,10 @@ as_enrichResult.default <- function(
     N_universe <- if (length(universe) > 0) length(universe) else NA_integer_
     M_set <- .set_sizes(df, geneSets_norm)
 
-    if (!"RichFactor" %in% names(df) && !anyNA(M_set)) {
+    ## A partially matched geneSets list gives NA sizes for the unmatched
+    ## rows; compute the ratio anyway so matched rows keep their value and
+    ## only the unmatched ones are NA.
+    if (!"RichFactor" %in% names(df) && any(!is.na(M_set))) {
         df$RichFactor <- df$Count / M_set
     }
     n_query <- if (gene_provided && length(gene) > 0) {
@@ -171,7 +184,7 @@ as_enrichResult.default <- function(
     } else {
         NULL
     }
-    if (!is.na(N_universe) && !is.null(n_query) && !anyNA(M_set)) {
+    if (!is.na(N_universe) && !is.null(n_query) && any(!is.na(M_set))) {
         k <- df$Count
         if (!"FoldEnrichment" %in% names(df)) {
             df$FoldEnrichment <- (k / n_query) / (M_set / N_universe)
@@ -377,7 +390,16 @@ as_gseaResult.default <- function(
         geneList = geneList,
         keytype = keytype,
         permScores = matrix(0, 0, 0),
-        params = list(exponent = exponent, scoreType = scoreType),
+        ## show.gseaResult() reads these three keys to print the nPerm line
+        ## and the p-value adjustment line. Converted results did not run
+        ## permutations here, so report the documented default count.
+        params = list(
+            exponent = exponent,
+            scoreType = scoreType,
+            nPerm = 1000L,
+            pAdjustMethod = pAdjustMethod,
+            pvalueCutoff = 1
+        ),
         gene2Symbol = character(),
         readable = FALSE,
         termsim = matrix(0, 0, 0),
@@ -511,8 +533,15 @@ as_gseaResult.default <- function(
 }
 
 .set_sizes <- function(df, geneSets) {
-    if (length(geneSets) > 0 && all(df$ID %in% names(geneSets))) {
-        return(vapply(df$ID, function(i) length(geneSets[[i]]), numeric(1)))
+    if (length(geneSets) > 0) {
+        ## Look up every ID individually: a partial overlap between result
+        ## IDs and gene set names (e.g. make.unique() suffixes) must yield
+        ## NA for the unmatched rows, not a set size of 0 (and hence an
+        ## infinite RichFactor).
+        nm <- names(geneSets)
+        return(vapply(df$ID, function(i) {
+            if (i %in% nm) as.numeric(length(geneSets[[i]])) else NA_real_
+        }, numeric(1)))
     }
     m <- suppressWarnings(as.numeric(sub("/.*$", "", as.character(df$BgRatio))))
     if (all(is.na(m))) {

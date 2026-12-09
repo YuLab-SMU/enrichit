@@ -46,7 +46,13 @@ GSEA_Result calculate_es_details(const std::vector<double>& stats,
     res.core_enrichment = "";
     
     if (N_H == 0) return res;
-    
+
+    // Every hit has zero weight, so hits contribute NaN (0/0) to P_hit and
+    // the running sum only records misses. That fabricates a negative ES and
+    // a leading edge. Match gsea_es_all_cpp() and gsea_leading_edge_details():
+    // an unenriched set gets the zero/empty sentinel.
+    if (N_R == 0) return res;
+
     double P_hit = 0.0;
     double P_miss = 0.0;
     double max_dev = 0.0;
@@ -484,8 +490,14 @@ Rcpp::DataFrame gsea_adaptive(const Rcpp::NumericVector& stats,
         std::iota(perm_idx.begin(), perm_idx.end(), 0);
         
         while (!converged && total_perms < maxPerm) {
+            // A batch may be larger than the remaining budget: minPerm can
+            // exceed maxPerm, and geometric growth can overshoot. Count only
+            // the permutations actually drawn, otherwise nPerm over-reports.
+            int effective_batch = std::min(batch_size, maxPerm - total_perms);
+            if (effective_batch <= 0) break;
+
             // Run batch of permutations
-            for (int p = 0; p < batch_size && (total_perms + p) < maxPerm; ++p) {
+            for (int p = 0; p < effective_batch; ++p) {
                 double perm_es;
                 
                 if (method == "permute") {
@@ -510,8 +522,8 @@ Rcpp::DataFrame gsea_adaptive(const Rcpp::NumericVector& stats,
                 else { sum_neg_es += perm_es; count_neg++; }
             }
             
-            total_perms += batch_size;
-            
+            total_perms += effective_batch;
+
             // Calculate current p-value
             double current_pval = std::min(
                 (count_le_es + 1.0) / (count_neg + 1.0),

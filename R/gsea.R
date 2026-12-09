@@ -72,8 +72,17 @@ gsea <- function(geneList, gene_sets,
                  scoreType = "std",
                  verbose = TRUE) {
     
+    ## nPerm is passed straight to the permutation C++ engine. A negative value
+    ## used to surface as an opaque C++ vector error and zero silently returned
+    ## pvalue = 1 for every set, so reject both here with an actionable message.
+    if (!is.numeric(nPerm) || length(nPerm) != 1L || !is.finite(nPerm) ||
+        nPerm < 1 || nPerm != floor(nPerm)) {
+        stop("`nPerm` must be a single positive integer (>= 1).", call. = FALSE)
+    }
+    nPerm <- as.integer(nPerm)
+
     gene_sets <- validate_gene_sets(gene_sets)
-    
+
     if (!is.null(weight)) {
         if (!is.numeric(weight) || is.null(names(weight))) {
             stop("weight must be a named numeric vector")
@@ -249,8 +258,7 @@ gsea <- function(geneList, gene_sets,
             "and log2err are set to NA for them. The usual cause is an unbalanced ",
             "gene-level statistic (no genes on one side of the ranking), which makes ",
             "the permutation null degenerate; a gene set covering the whole ranked ",
-            "list is excluded before this point. You can try to increase nPermSimple, ",
-            "or pass reportNA = TRUE to keep these rows.",
+            "list is excluded before this point. You can try to increase nPermSimple.",
             call. = FALSE
         )
     }
@@ -260,7 +268,16 @@ gsea <- function(geneList, gene_sets,
             ". You can set the eps argument to zero for better estimation."
         )
     }
-    
+
+    ## Carry the vector that was ACTUALLY ranked out to the GSON adapter. When
+    ## `weight` is supplied the caller's geneList is subset and re-sorted above;
+    ## the `rank` column of this table indexes the weighted vector, not the
+    ## caller's original one. Without this, @geneList[result$rank] names a
+    ## different gene than core_enrichment reports. Gene sets are likewise the
+    ## post-weight, size-filtered ones actually handed to the engine.
+    attr(result, "ranked_geneList") <- geneList
+    attr(result, "ranked_geneSets") <- gene_sets
+
     return(result)
 }
 
@@ -467,6 +484,25 @@ gsea_gson <- function(geneList,
                      verbose = verbose,
                      ...)
                      
+    ## The `rank` column refers to the vector gsea() actually ranked (post-weight,
+    ## re-sorted and subset). When a weight reorders or subsets the genes, the
+    ## caller's pre-weight geneList no longer aligns with `rank` and must be
+    ## replaced by the engine's vector. When the order is unchanged, keep the
+    ## caller's vector so its original statistic values are preserved.
+    ranked_geneList <- attr(gsea_res, "ranked_geneList")
+    ranked_geneSets <- attr(gsea_res, "ranked_geneSets")
+    geneList_out <- if (!is.null(ranked_geneList) &&
+                        !identical(names(ranked_geneList), names(geneList))) {
+        ranked_geneList
+    } else {
+        geneList
+    }
+    geneSets_out <- if (!is.null(weight) && !is.null(ranked_geneSets)) {
+        ranked_geneSets
+    } else {
+        geneSets
+    }
+
     if (is.null(gsea_res) || nrow(gsea_res) == 0) {
         return(NULL)
     }
@@ -565,8 +601,8 @@ gsea_gson <- function(geneList,
                result = gsea_res,
                organism = if (!is.null(gson@species)) gson@species else "UNKNOWN",
                setType = if (!is.null(gson@gsname)) gsub(".*;", "", gson@gsname) else "UNKNOWN",
-               geneSets = geneSets,
-               geneList = geneList,
+               geneSets = geneSets_out,
+               geneList = geneList_out,
                keytype = if (!is.null(gson@keytype)) gson@keytype else "UNKNOWN",
                permScores = matrix(), 
                params = params,

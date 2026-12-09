@@ -192,6 +192,10 @@ ora_gson <- function(gene,
     
     mu <- M * n / N
     sigma <- mu * (N - n) * (N - M) / N / (N - 1)
+    ## A set that covers the whole universe (or a query that does) gives
+    ## sigma = 0; sqrt(0) then turns 0/0 into NaN instead of an explicit
+    ## "not estimable". Match the converter's guard so the column stays NA.
+    sigma[sigma <= 0] <- NA_real_
     zScore <- (k - mu) / sqrt(sigma)
     ora_res$zScore <- zScore
 

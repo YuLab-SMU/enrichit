@@ -6,7 +6,10 @@ check_gene_id <- function(gene, gsid2gene) {
     if (!any(gene %in% gsid2gene$gene)) {
         message("--> No gene can be mapped....")
         sg <- utils::head(unique(gsid2gene$gene), 100)
-        sg <- sample(sg, min(length(sg), 6))
+        ## This is only a diagnostic preview. `sample()` would advance the
+        ## caller's .Random.seed on a path that returns NULL, so take the
+        ## first few ids in their existing (deterministic) order instead.
+        sg <- sg[seq_len(min(length(sg), 6))]
         message("--> Expected input gene ID: ", paste0(sg, collapse=','))
         message("--> return NULL...")
         return(FALSE)
@@ -306,7 +309,10 @@ get_enriched <- function(object) {
                 qvalueCutoff, " was not applied. Filter on p.adjust instead."
             )
         } else {
-            if (any(is.na(qv))) {
+            ## A cutoff of 1 filters no finite qvalue at all, so NA rows
+            ## "bypassing" it is not information -- warning here only made
+            ## every ordinary result noisy.
+            if (isTRUE(qvalueCutoff < 1) && any(is.na(qv))) {
                 warning(
                     "qvalue is NA for ", sum(is.na(qv)), " of ", nrow(Over),
                     " terms; those rows bypass qvalueCutoff (their pvalue/p.adjust",

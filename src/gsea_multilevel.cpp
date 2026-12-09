@@ -84,7 +84,8 @@ bool EsRuler::resampleGenesets(random_engine_t &rng) {
         if (logStatus) {
             Rcpp::Rcout << "Got all equal values. Ending multilevel process\n";
         }
-        return true;
+        // No Level was appended, so callers must not use levels.back().
+        return false;
     }
 
     levels.emplace_back();
@@ -218,7 +219,7 @@ void EsRuler::extend(double ES_double, int seed, double eps) {
     }
 }
 
-tuple<double, bool, double> EsRuler::getPvalue(double ES_double, double eps, bool sign) {
+tuple<double, bool, double> EsRuler::getPvalue(double ES_double, bool sign) {
     if (incorrectRuler){
         return make_tuple(nan("1"), true, nan("1"));
     }
@@ -505,7 +506,21 @@ Rcpp::DataFrame gsea_multilevel_cpp(const Rcpp::NumericVector& geneList,
     // p-value floor above every possible p-value (p = eps > 1 downstream).
     if (!(eps >= 0.0)) eps = 0.0;        // also catches NaN
     if (eps > 1.0) eps = 1.0;
-    
+
+    // nPermSimple = 0 would silently produce an all-NA table (no permutations
+    // are drawn). The R layer rejects it, but this entry point is reachable
+    // directly through Rcpp, so guard it here as well.
+    if (nPermSimple < 1) {
+        Rcpp::stop("`nPermSimple` must be at least 1; got %d.", nPermSimple);
+    }
+
+    // Mirror normalize_multilevel_sample_size() from the R layer: an odd
+    // sample size >= 3 is required for the multilevel split. With
+    // sampleSize == 1 resampleGenesets() trivially sees "all equal" and used
+    // to leave `levels` empty, after which extend() dereferenced levels.back().
+    if (sampleSize < 3) sampleSize = 3;
+    if (sampleSize % 2 == 0) sampleSize += 1;
+
     int n_sets = gene_sets.size();
     int n_genes = geneList.size();
     
@@ -664,8 +679,7 @@ Rcpp::DataFrame gsea_multilevel_cpp(const Rcpp::NumericVector& geneList,
             // nPermSimple = 10 returned an all-NA table where nPermSimple = 1000
             // returned p = 1e-10 on the same input (measured 2026-10-27). A rate is
             // scale-free, so lowering nPermSimple now costs precision instead of
-            // destroying the result. nPermSimple == 0 is rejected in R and guarded
-            // here rather than dividing by zero.
+            // destroying the result.
             double modeRate = (nPermSimple > 0)
                 ? (double) modeFraction / (double) nPermSimple
                 : 0.0;
@@ -710,8 +724,8 @@ Rcpp::DataFrame gsea_multilevel_cpp(const Rcpp::NumericVector& geneList,
                 bool isPos = (p->es >= 0);
                 bool signArg = (scoreType == "pos" || scoreType == "neg");
                 std::tuple<double, bool, double> res = isPos ?
-                    esRulerPos.getPvalue(std::abs(p->es), eps, signArg) :
-                    esRulerNeg.getPvalue(std::abs(p->es), eps, signArg);
+                    esRulerPos.getPvalue(std::abs(p->es), signArg) :
+                    esRulerNeg.getPvalue(std::abs(p->es), signArg);
 
                 double cppMPval = std::get<0>(res);
                 bool isCpGeHalf = std::get<1>(res);

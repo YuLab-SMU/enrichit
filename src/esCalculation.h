@@ -86,6 +86,5 @@ score_t calcPositiveES(const vector<int64_t> &ranks, const vector<int> &p, int64
 score_t calcPositiveES(const vector<int64_t> &ranks, const vector<int> &p);
 pair<score_t, score_t> calcSignedES(const vector<int64_t> &ranks, const vector<int> &p, int64_t NS);
 pair<score_t, score_t> calcSignedES(const vector<int64_t> &ranks, const vector<int> &p);
-bool compareStat(const vector<double> &ranks, const vector<int> &p, double NS, double bound);
 
 #endif // ESCALCULATION_H

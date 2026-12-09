@@ -123,10 +123,28 @@ aggregate_omics <- function(x, method = c("fisher", "stouffer", "brown", "mean",
                 if (length(weights) != ncol(mat)) {
                     stop("Length of 'weights' must match the number of omics columns.")
                 }
+                ## Named weights belong to columns, not to positions. Align
+                ## them once, before the per-row loop.
+                if (!is.null(names(weights))) {
+                    weights <- weights[colnames(mat)]
+                }
+                if (any(!is.finite(weights))) {
+                    stop("'weights' must be finite and cover all omics columns.")
+                }
+                if (any(weights < 0)) {
+                    stop("'weights' must be non-negative.")
+                }
+                if (sum(weights) <= 0) {
+                    stop("The sum of 'weights' must be positive.")
+                }
                 agg_s <- apply(mat, 1, function(s) {
                     idx <- !is.na(s)
                     if (sum(idx) == 0) return(NA_real_)
-                    sum(s[idx] * weights[idx]) / sum(weights[idx])
+                    wsum <- sum(weights[idx])
+                    if (wsum <= 0) {
+                        stop("The active weight sum must be positive for every feature.")
+                    }
+                    sum(s[idx] * weights[idx]) / wsum
                 })
             }
         } else if (method == "max_abs") {
@@ -148,8 +166,10 @@ aggregate_omics <- function(x, method = c("fisher", "stouffer", "brown", "mean",
         res$score <- agg_s
     }
     
-    # Remove features with NA scores
-    valid_idx <- !is.na(res$score)
+    # Remove features without a usable (finite) aggregated score. A non-finite
+    # score (e.g. Inf from a degenerate weighting) must not survive into the
+    # result -- downstream GSEA ranks on these values.
+    valid_idx <- is.finite(res$score)
     res$feature_id <- res$feature_id[valid_idx]
     res$score <- res$score[valid_idx]
     names(res$score) <- res$feature_id

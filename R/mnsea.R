@@ -162,6 +162,14 @@ prepare_multilayer_network <- function(networks,
         dimnames = list(node_index$key, node_index$key)
     )
     adjacency <- adjacency + interlayer_strength * coupling_matrix
+    ## Both the intra-layer and the coupling matrices are column-stochastic on
+    ## their own, so their weighted sum has column sums 1 + interlayer_strength
+    ## wherever a node has both kinds of edges. rwr_eigen_cpp() assumes a
+    ## column-stochastic adjacency, so renormalize the combined matrix once.
+    acs <- Matrix::colSums(adjacency)
+    acs[acs == 0] <- 1
+    adjacency <- adjacency %*% Matrix::Diagonal(x = 1 / acs)
+    dimnames(adjacency) <- list(node_index$key, node_index$key)
     
     structure(
         list(
@@ -202,6 +210,7 @@ propagate_multilayer <- function(seed_list,
                                  layer_weights = NULL,
                                  target_layer = NULL) {
     mode <- match.arg(mode)
+    .check_restart_prob(p)
     
     if (!inherits(network, "multilayer_network")) {
         stop("network must be a multilayer_network object.")
@@ -256,6 +265,10 @@ propagate_multilayer <- function(seed_list,
         seed_vec[match_idx] <- as.numeric(s[common_nodes]) * layer_weights[[layer]]
     }
     
+    if (mode == "signed" && all(seed_vec == 0)) {
+        stop("All seed values are zero in 'signed' mode; there is nothing to propagate.")
+    }
+    
     if (mode == "evidence" && any(seed_vec < 0)) {
         warning("seed_list contains negative values but mode is 'evidence'. Consider using mode = 'signed'.")
     }
@@ -300,7 +313,8 @@ propagate_multilayer <- function(seed_list,
 #' @param collapse one of "weighted_mean", "sum", "mean", or "max_abs".
 #' @param layer_weights optional named numeric vector used when
 #'   `collapse = "weighted_mean"`.
-#' @param output_space one of "union" or "gene".
+#' @param output_space one of "union" or "gene". "gene" keeps only features
+#'   mapped to a gene target; "union" also keeps unmapped source ids.
 #' @param mapping optional mapping data.frame with `source_id`, `target_id`, and
 #'   optional `layer` columns.
 #' @param target_layer optional layer name to extract before collapsing.
@@ -344,21 +358,33 @@ collapse_multilayer_scores <- function(x,
     
     if (is.null(mapping)) {
         long_df$target_id <- long_df$source_id
+        long_df$mapped <- TRUE
     } else {
         mapping <- as.data.frame(mapping, stringsAsFactors = FALSE)
         if (!all(c("source_id", "target_id") %in% colnames(mapping))) {
             stop("mapping must contain 'source_id' and 'target_id' columns.")
         }
-        
+
         if ("layer" %in% colnames(mapping)) {
             merged <- merge(long_df, mapping, by = c("layer", "source_id"), all.x = TRUE, sort = FALSE)
         } else {
             merged <- merge(long_df, mapping, by = "source_id", all.x = TRUE, sort = FALSE)
         }
+        mapped <- !is.na(merged$target_id)
         merged$target_id[is.na(merged$target_id)] <- merged$source_id[is.na(merged$target_id)]
+        merged$mapped <- mapped
         long_df <- merged
     }
-    
+
+    ## "union" keeps mapped gene targets and unmapped source ids alike;
+    ## "gene" keeps only features that actually mapped to a gene target.
+    if (output_space == "gene") {
+        long_df <- long_df[long_df$mapped, , drop = FALSE]
+        if (nrow(long_df) == 0L) {
+            stop("No gene-mapped features available for output_space = 'gene'.")
+        }
+    }
+
     feature_ids <- unique(long_df$target_id)
     layer_names <- unique(long_df$layer)
     score_mat <- matrix(
@@ -368,14 +394,19 @@ collapse_multilayer_scores <- function(x,
         dimnames = list(feature_ids, layer_names)
     )
     
-    for (feature in feature_ids) {
-        for (layer in layer_names) {
-            vals <- long_df$score[long_df$target_id == feature & long_df$layer == layer]
-            if (length(vals) == 0) {
-                next
-            }
-            score_mat[feature, layer] <- .collapse_vector(vals, method = collapse)
-        }
+    ## Build the (feature, layer) index once and split the long table once,
+    ## instead of rescanning the whole table for every cell. Within a cell the
+    ## values keep their original row order, so .collapse_vector() returns
+    ## exactly the same summaries as the old nested loop.
+    n_features <- length(feature_ids)
+    cell_idx <- match(long_df$target_id, feature_ids) +
+        n_features * (match(long_df$layer, layer_names) - 1L)
+    cell_groups <- split(long_df$score, cell_idx)
+    for (cell_key in names(cell_groups)) {
+        cell <- as.integer(cell_key)
+        f <- ((cell - 1L) %% n_features) + 1L
+        l <- ((cell - 1L) %/% n_features) + 1L
+        score_mat[f, l] <- .collapse_vector(cell_groups[[cell_key]], method = collapse)
     }
     
     if (is.null(layer_weights)) {
@@ -420,7 +451,8 @@ collapse_multilayer_scores <- function(x,
 #' @param layer_weights optional named numeric vector.
 #' @param collapse one of "weighted_mean", "sum", "mean", or "max_abs".
 #' @param target_layer optional layer name to export scores from.
-#' @param output_space one of "union" or "gene".
+#' @param output_space one of "union" or "gene". "gene" keeps only features
+#'   mapped to a gene target; "union" also keeps unmapped source ids.
 #' @param p restart probability.
 #' @param interlayer_strength global scaling factor for coupling edges.
 #' @param specific_weight logical.
@@ -460,6 +492,7 @@ mnsea <- function(seed_list,
     mode <- match.arg(mode)
     collapse <- match.arg(collapse)
     output_space <- match.arg(output_space)
+    .check_restart_prob(p)
     
     if (verbose) message("Preparing multi-layer network...")
     ml_net <- prepare_multilayer_network(
@@ -555,7 +588,8 @@ mnsea <- function(seed_list,
 #' @param layer_weights optional named numeric vector.
 #' @param collapse one of "weighted_mean", "sum", "mean", or "max_abs".
 #' @param target_layer optional layer name to export scores from.
-#' @param output_space one of "union" or "gene".
+#' @param output_space one of "union" or "gene". "gene" keeps only features
+#'   mapped to a gene target; "union" also keeps unmapped source ids.
 #' @param p restart probability.
 #' @param interlayer_strength global scaling factor for coupling edges.
 #' @param specific_weight logical.
@@ -595,6 +629,7 @@ mnsea_gson <- function(seed_list,
     mode <- match.arg(mode)
     collapse <- match.arg(collapse)
     output_space <- match.arg(output_space)
+    .check_restart_prob(p)
     
     if (verbose) message("Preparing multi-layer network...")
     ml_net <- prepare_multilayer_network(

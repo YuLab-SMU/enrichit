@@ -92,6 +92,9 @@ export R_LIBS_USER=~/Rlib    # 本机必须，否则依赖被误判缺失
 - **q-value 估不出来只影响 `qvalue` 列**，`p.adjust` 正常，所以用 `message()` 而非 `warning()`。
   ⚠ 理由**别写成"每次 print 都刷屏"**：`calculate_qvalue()` 只在**构造时**调用（7 处），
   实测 `as_enrichResult()` 发 1 条、同一对象 `print()`/`show()`/`as.data.frame()` 各 0 条。
+- **多层 RWR 的输入邻接矩阵必须列和为 1**：`prepare_multilayer_network()` 把层内与耦合矩阵相加后会再按列归一，
+  `rwr_eigen_cpp()` 依赖这个假设；矩阵乘法会丢 dimnames，必须显式恢复（子网络提取靠 rownames）。
+  `p` 必须在 `[0, 1)`：R 层与 C++ 层都有守卫，越界会让分数指数发散。
 - **NSEA 的置换只重排基因名**，`sum(geneList[common])` 是不变量，普通输入到不了退化分支；
   要测就用 `with_mocked_bindings()` 让 `.nsea_diffuse` 前几次返回 `NULL`（见 `test-nsea.R`）。
 - **`dsea()` 的 design 必须是 `model.matrix()` 的数值矩阵且 rownames 与样本名一致**；

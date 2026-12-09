@@ -176,7 +176,6 @@ print_citation_msg <- function(ontology) {
         return(invisible(NULL))
     }
 
-    refs <- yulab.utils:::ref_knownledge()
     ref_name <- switch(
         ontology,
         HDO = "DOSE",
@@ -185,7 +184,14 @@ print_citation_msg <- function(ontology) {
         MeSH = "meshes",
         NULL
     )
-    if (is.null(ref_name) || !ref_name %in% names(refs)) {
+    ## Ordinary ontologies (BP, KEGG, ...) have no citation here. Return
+    ## before touching the unexported yulab.utils internal so a normal
+    ## show() never depends on that implementation detail.
+    if (is.null(ref_name)) {
+        return(invisible(NULL))
+    }
+    refs <- yulab.utils:::ref_knownledge()
+    if (!ref_name %in% names(refs)) {
         return(invisible(NULL))
     }
 

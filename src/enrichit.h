@@ -32,9 +32,6 @@ Rcpp::DataFrame gsea_adaptive(const Rcpp::NumericVector& stats,
                               double exponent,
                               std::string method);
 
-// Helper function for hypergeometric distribution (log scale)
-double dhyper(int k, int m, int n, int k_plus_m_minus_n, bool log_p = false);
-
 } // namespace enrichit
 
 #endif // ENRICHIT_H

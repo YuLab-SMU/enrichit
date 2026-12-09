@@ -1,3 +1,15 @@
+# enrichit 0.2.7.005
+
+- Gene sets whose hits all have zero weight no longer produce a spurious enrichment score or leading edge; all GSEA engines now agree (2026-12-09)
+- `output_space = "gene"` now keeps only features mapped to a gene target instead of being ignored (2026-12-09)
+
+# enrichit 0.2.7.004
+
+- `dsea_scores(transform = "logcpm")` now scales samples correctly, and the logcpm path works without DESeq2 installed (2026-12-09)
+- Multi-layer network enrichment uses a column-normalized transition matrix, so RWR converges; `extract_mnsea_subnetwork()` no longer fails on pathways with internal edges (2026-12-09)
+- Weighted ORA rejects all-zero weights instead of silently returning unweighted p-values; ORA `zScore` is `NA` rather than `NaN` for degenerate sets (2026-12-09)
+- Converted results keep their cutoff metadata, weighted GSEA keeps the ranked gene list, and invalid restart probabilities or edge weights are rejected (2026-12-09)
+
 # enrichit 0.2.7.003
 
 - `qvalue` no longer calls nearly every term significant on random gene lists; the estimate uses a fixed lambda instead of depending on the upper tail of the p-value distribution (2026-12-09)

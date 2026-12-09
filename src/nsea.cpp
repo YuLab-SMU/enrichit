@@ -20,6 +20,20 @@ Rcpp::List rwr_eigen_cpp(const Eigen::Map<Eigen::SparseMatrix<double>>& A,
                             double restart, 
                             double threshold, 
                             int max_iter) {
+    // The R layer validates these too, but this entry point is reachable
+    // directly through Rcpp: restart outside [0,1] gives negative or
+    // non-converging scores, threshold <= 0 never converges, and max_iter = 0
+    // returns the un-diffused restart vector.
+    if (!(restart >= 0.0 && restart <= 1.0)) {
+        Rcpp::stop("`restart` must be a single number in [0, 1].");
+    }
+    if (!(threshold > 0.0)) {
+        Rcpp::stop("`threshold` must be a positive number.");
+    }
+    if (max_iter < 1) {
+        Rcpp::stop("`max_iter` must be at least 1.");
+    }
+
     int n = A.rows();
     VectorXd u = v;
     VectorXd u_old = VectorXd::Zero(n);

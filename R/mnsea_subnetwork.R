@@ -88,12 +88,15 @@ extract_mnsea_subnetwork <- function(res,
         }
         
         edge_tables[[edge_idx]] <- data.frame(
+            ## prepare_network() column-normalizes with A %*% Diagonal(...),
+            ## which keeps rownames but drops colnames. Use rownames for both
+            ## endpoints (the matrix is square).
             from = paste(layer, rownames(A)[idx][sm$i], sep = "::"),
-            to = paste(layer, colnames(A)[idx][sm$j], sep = "::"),
+            to = paste(layer, rownames(A)[idx][sm$j], sep = "::"),
             from_layer = layer,
             to_layer = layer,
             from_feature = rownames(A)[idx][sm$i],
-            to_feature = colnames(A)[idx][sm$j],
+            to_feature = rownames(A)[idx][sm$j],
             weight = sm$x,
             edge_type = "intra",
             stringsAsFactors = FALSE
@@ -109,6 +112,21 @@ extract_mnsea_subnetwork <- function(res,
         coupling_edges <- coupling_edges[keep, , drop = FALSE]
         
         if (nrow(coupling_edges) > 0) {
+            ## Intra edges carry column-normalized weights (prepare_network
+            ## scale), while the coupling table holds raw weights. Read the
+            ## coupling weight from the stored, column-normalized coupling
+            ## matrix so both edge_types share one scale in `weight`.
+            cw <- coupling_edges$weight
+            cmat <- res@multilayer_network$coupling_matrix
+            if (!is.null(cmat) && nrow(cmat) > 0) {
+                ri <- match(paste(coupling_edges$from_layer, coupling_edges$from_id, sep = "::"),
+                            rownames(cmat))
+                ci <- match(paste(coupling_edges$to_layer, coupling_edges$to_id, sep = "::"),
+                            rownames(cmat))
+                if (all(!is.na(ri) & !is.na(ci))) {
+                    cw <- as.numeric(cmat[cbind(ri, ci)])
+                }
+            }
             edge_tables[[edge_idx]] <- data.frame(
                 from = paste(coupling_edges$from_layer, coupling_edges$from_id, sep = "::"),
                 to = paste(coupling_edges$to_layer, coupling_edges$to_id, sep = "::"),
@@ -116,7 +134,7 @@ extract_mnsea_subnetwork <- function(res,
                 to_layer = coupling_edges$to_layer,
                 from_feature = coupling_edges$from_id,
                 to_feature = coupling_edges$to_id,
-                weight = coupling_edges$weight,
+                weight = cw,
                 edge_type = "coupling",
                 stringsAsFactors = FALSE
             )

@@ -42,7 +42,8 @@ mnsea_gson(
 
 \item{target_layer}{optional layer name to export scores from.}
 
-\item{output_space}{one of "union" or "gene".}
+\item{output_space}{one of "union" or "gene". "gene" keeps only features
+mapped to a gene target; "union" also keeps unmapped source ids.}
 
 \item{p}{restart probability.}
 

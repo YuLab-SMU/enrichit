@@ -21,7 +21,8 @@ collapse_multilayer_scores(
 \item{layer_weights}{optional named numeric vector used when
 \code{collapse = "weighted_mean"}.}
 
-\item{output_space}{one of "union" or "gene".}
+\item{output_space}{one of "union" or "gene". "gene" keeps only features
+mapped to a gene target; "union" also keeps unmapped source ids.}
 
 \item{mapping}{optional mapping data.frame with \code{source_id}, \code{target_id}, and
 optional \code{layer} columns.}

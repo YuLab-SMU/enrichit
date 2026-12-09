@@ -31,7 +31,7 @@ public:
     ~EsRuler();
 
     void extend(double ES_double, int seed, double eps);
-    std::tuple<double, bool, double> getPvalue(double ES_double, double eps, bool sign);
+    std::tuple<double, bool, double> getPvalue(double ES_double, bool sign);
 
 private:
     struct Level {

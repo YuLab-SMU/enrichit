@@ -61,35 +61,49 @@ ora <- function(gene, gene_sets, universe, weight = NULL) {
             warning("Some background genes do not have weights. Assigning median weight.")
             weight_map[is.na(weight_map)] <- median(weight, na.rm = TRUE)
         }
+        ## BiasedUrn needs strictly positive, finite odds weights. If every
+        ## background weight is non-positive (or non-finite) the mean ratio
+        ## below becomes Inf/Inf -> NaN, which used to silently collapse to
+        ## odds = 1, i.e. plain unweighted ORA. Fail loudly instead.
+        if (!any(is.finite(weight_map) & weight_map > 0)) {
+            stop("weight must contain at least one finite positive value; ",
+                 "cannot run weighted ORA when all background weights are ",
+                 "non-positive or non-finite")
+        }
         if (any(weight_map <= 0, na.rm = TRUE)) {
             warning("Weights must be strictly positive for BiasedUrn. Adjusting non-positive weights.")
             min_pos <- min(weight_map[weight_map > 0], na.rm = TRUE)
-            if (is.na(min_pos) || min_pos <= 0) min_pos <- 1e-6
             weight_map[weight_map <= 0] <- min_pos
         }
-        
+
+        ## The in-set and out-of-set means are complementary parts of one
+        ## total: sum(w_out) = w_total - sum(w_in). Computing the total once
+        ## avoids re-scanning the whole universe (intersect + setdiff + mean)
+        ## for every gene set; the odds are numerically the same.
+        w_total <- sum(weight_map, na.rm = TRUE)
         pvals <- numeric(nrow(result))
         for (i in seq_len(nrow(result))) {
             gs_name <- result$GeneSet[i]
             gset <- gene_sets[[gs_name]]
             genes_in_set <- intersect(gset, universe)
-            
+
             m1 <- length(genes_in_set)
             m2 <- length(universe) - m1
             x <- result$DEInSet[i]
             n <- result$DESize[i]
-            
+
             if (m1 == 0 || x == 0) {
                 pvals[i] <- 1.0
                 next
             }
-            
-            w_in <- mean(weight_map[genes_in_set], na.rm = TRUE)
-            w_out <- mean(weight_map[setdiff(universe, genes_in_set)], na.rm = TRUE)
-            
+
+            sum_in <- sum(weight_map[genes_in_set], na.rm = TRUE)
+            w_in <- sum_in / m1
+            w_out <- (w_total - sum_in) / m2
+
             odds <- w_in / w_out
             if (is.na(odds) || !is.finite(odds)) odds <- 1.0
-            
+
             pvals[i] <- 1 - BiasedUrn::pWNCHypergeo(x - 1, m1, m2, n, odds)
         }
         result$PValue <- pvals

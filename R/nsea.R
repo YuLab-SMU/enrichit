@@ -57,7 +57,10 @@ prepare_network <- function(network, directed = FALSE, normalize = "column") {
         
         i <- node_idx[as.character(network[[1]])]
         j <- node_idx[as.character(network[[2]])]
-        x <- as.numeric(network[[3]])
+        x <- suppressWarnings(as.numeric(network[[3]]))
+        if (any(!is.finite(x))) {
+            stop("Network edge weights must be numeric and finite; found NA or non-finite weight.")
+        }
         
         if (!directed) {
             i_all <- c(i, j)
@@ -85,6 +88,18 @@ prepare_network <- function(network, directed = FALSE, normalize = "column") {
     }
     
     return(A)
+}
+
+## Guard the restart probability at the R boundary. A value outside [0, 1)
+## makes RWR diverge (scores explode and the ranking is garbage), so reject it
+## before any propagation is attempted. Kept after prepare_network so it does
+## not sit between that function's roxygen block and its definition.
+.check_restart_prob <- function(p) {
+    if (!is.numeric(p) || length(p) != 1L || is.na(p) || !is.finite(p) ||
+        p < 0 || p >= 1) {
+        stop("Restart probability 'p' must be a single finite number in [0, 1).")
+    }
+    invisible(p)
 }
 
 build_nsea_result <- function(base_result,
@@ -475,6 +490,7 @@ nsea <- function(geneList,
     
     mode <- match.arg(mode)
     significance <- match.arg(significance)
+    .check_restart_prob(p)
     if (!is.numeric(geneList) || is.null(names(geneList))) {
         stop("geneList must be a named numeric vector")
     }
@@ -705,6 +721,7 @@ nsea_gson <- function(geneList,
     
     mode <- match.arg(mode)
     significance <- match.arg(significance)
+    .check_restart_prob(p)
     if (!is.numeric(geneList) || is.null(names(geneList))) {
         stop("geneList must be a named numeric vector")
     }
@@ -864,9 +881,9 @@ nsea_gson <- function(geneList,
         result_df <- result_df[result_df$pvalue <= pvalueCutoff, ]
         result_df <- result_df[result_df$p.adjust <= pvalueCutoff, ]
     }
-    if (nrow(result_df) == 0) {
-        return(NULL)
-    }
+    ## A cutoff that removes every term is a legal, empty result (AGENTS.md
+    ## empty-result contract): build_nsea_result accepts a 0-row data.frame,
+    ## so keep the full column schema rather than returning NULL.
     
     build_nsea_result(
         base_result = result_df,

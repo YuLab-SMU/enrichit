@@ -94,20 +94,3 @@ pair<score_t, score_t> calcSignedES(const vector<int64_t> &ranks, const vector<i
     return calcSignedES(ranks, p, NS);
 }
 
-bool compareStat(const vector<double> &ranks, const vector<int> &p, double NS, double bound){
-    // p must be sorted
-    int n = (int) ranks.size();
-    int k = (int) p.size();
-    double cur = 0.0;
-    double q1 = 1.0 / (n - k);
-    double q2 = 1.0 / NS;
-    int last = -1;
-    for (int pos : p) {
-        cur += q2 * ranks[pos] - q1 * (pos - last - 1);
-        if (cur > bound) {
-            return true;
-        }
-        last = pos;
-    }
-    return false;
-}

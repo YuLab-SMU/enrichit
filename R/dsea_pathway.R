@@ -141,7 +141,7 @@
         ok <- apply(lc, 1L, function(v) all(is.finite(v)) && all(v > 0))
         if (any(ok)) {
             lcs <- lc[ok, , drop = FALSE]
-            sf <- apply(lcs - log(exp(rowMeans(lcs))), 2L, stats::median)
+            sf <- exp(apply(lcs - rowMeans(lcs), 2L, stats::median))
         }
         if (any(!is.finite(sf)) || any(sf <= 0)) sf <- rep(1, ncol(counts))
     }
@@ -522,7 +522,7 @@ dsea_scores <- function(x, gene_sets, transform = c("vst", "rlog", "logcpm"),
         set_sizes = lengths(filter_gene_sets(gene_sets[kept], rownames(tr$E))),
         raw_set_sizes = lengths(gene_sets[kept]),
         min_size = min_size, max_size = max_size,
-        vst_version = as.character(utils::packageVersion("DESeq2"))
+        vst_version = if (requireNamespace("DESeq2", quietly = TRUE)) as.character(utils::packageVersion("DESeq2")) else NA_character_
     )
     structure(list(scores = S, meta = meta), class = "DseaScores")
 }
