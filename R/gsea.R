@@ -506,10 +506,13 @@ gsea_gson <- function(geneList,
         gsea_res <- gsea_res[pass_pval & pass_padj, ]
     }
     
-    if (nrow(gsea_res) == 0) {
-        return(NULL)
-    }
-    
+    ## A cutoff that removes every term is a valid "no significant enrichment"
+    ## result, not a failed analysis: keep building the gseaResult so callers
+    ## can inspect a 0-row table. ORA already behaves this way -- its cutoffs are
+    ## applied lazily in get_enriched(), which can return an empty enrichResult.
+    ## The two earlier NULL returns are for input that cannot be analysed at all
+    ## (no gene maps, no gene sets / engine failure) and deliberately stay NULL.
+
     # Reorder columns
     expected_cols <- c("ID", "Description", "setSize", "enrichmentScore", "NES", "pvalue", "p.adjust", "qvalue", "rank", "leading_edge", "core_enrichment")
     

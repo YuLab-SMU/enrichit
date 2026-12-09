@@ -172,3 +172,50 @@ test_that("D3: when only whole-list sets remain, the result is NULL", {
                                       maxGSSize = 1e6))
     expect_null(res)
 })
+
+## Issue #4: a cutoff that filters every term out is a valid result, not a
+## failed analysis. ORA already yields a 0-row enrichResult through the lazy
+## get_enriched() filter, so GSEA must not be the one engine that turns the
+## same situation into NULL.
+test_that("a cutoff that drops every term returns a 0-row gseaResult (#4)", {
+    skip_without_gson()
+    x <- make_input()
+    ## sets deliberately unrelated to the ranking: every p-value is moderate,
+    ## so pvalueCutoff = 0 removes all rows without touching an input guard
+    set.seed(11)
+    shuffled <- sample(x$ids)
+    g <- make_gson(list(a = shuffled[1:40], b = shuffled[41:80]))
+
+    full <- suppressWarnings(gsea_gson(x$gl, g, seed = 1, verbose = FALSE,
+                                       pvalueCutoff = 1, nPerm = 100))
+    expect_gt(nrow(full@result), 0L)
+    expect_true(all(full@result$pvalue > 0))
+
+    res <- suppressWarnings(gsea_gson(x$gl, g, seed = 1, verbose = FALSE,
+                                      pvalueCutoff = 0, nPerm = 100))
+    expect_s4_class(res, "gseaResult")
+    expect_identical(nrow(res@result), 0L)
+    ## the empty table keeps the full column schema of a populated one
+    expect_true(all(c("ID", "Description", "setSize", "enrichmentScore", "NES",
+                      "pvalue", "p.adjust", "qvalue", "rank", "leading_edge",
+                      "core_enrichment") %in% names(res@result)))
+    expect_identical(nrow(as.data.frame(res)), 0L)
+    expect_output(show(res), "0 enriched terms found")
+})
+
+test_that("input that cannot be analysed still returns NULL (#4)", {
+    skip_without_gson()
+    x <- make_input()
+    g <- make_gson(list(top = x$ids[1:40]))
+
+    ## no gene can be mapped
+    unknown <- stats::setNames(sort(rnorm(20), decreasing = TRUE),
+                               sprintf("Z%04d", seq_len(20)))
+    expect_null(suppressMessages(
+        gsea_gson(unknown, g, verbose = FALSE, pvalueCutoff = 1)))
+
+    ## no gene set in the requested size range
+    expect_null(suppressMessages(suppressWarnings(
+        gsea_gson(x$gl, g, seed = 1, verbose = FALSE,
+                  minGSSize = 1000, maxGSSize = 2000, pvalueCutoff = 1))))
+})
