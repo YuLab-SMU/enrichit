@@ -149,6 +149,14 @@ EXTID2NAME <- function(OrgDb, geneID, keytype, toType = "SYMBOL") {
     gn.df <- unique(gn.df)
     colnames(gn.df) <- c("GeneID", "NAME")
 
+    ## A key can be present in the OrgDb yet have no value for `toType` (e.g. a
+    ## TAIR id with no SYMBOL, enrichplot#231). select() still returns a row for
+    ## it, with NA in the value column, so it must not count as mapped: drop the
+    ## row and let the pass-through below keep the original ID, instead of
+    ## letting NA reach paste() in setReadable() as the string "NA".
+    has_value <- !is.na(gn.df$NAME) & gn.df$NAME != ""
+    gn.df <- gn.df[has_value, , drop = FALSE]
+
     unmap_geneID <- geneID[!geneID %in% gn.df$GeneID]
     if (length(unmap_geneID) != 0) {
         unmap_geneID.df = data.frame(GeneID = unmap_geneID,

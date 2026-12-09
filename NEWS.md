@@ -1,3 +1,7 @@
+# enrichit 0.2.8.001
+
+- `setReadable()` keeps the original gene ID when the OrgDb has no symbol for it, instead of writing `NA` into `geneID`/`core_enrichment` (enrichplot#231, 2026-12-09)
+
 # enrichit 0.2.8
 
 - Gene sets whose hits all have zero weight no longer produce a spurious enrichment score or leading edge; all GSEA engines now agree (2026-12-09)
