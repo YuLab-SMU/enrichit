@@ -79,7 +79,7 @@ get_geneSet_index <- function(geneSets, minGSSize, maxGSSize) {
 
     ## index of geneSets in used.
     ## logical
-    geneSet_size <- sapply(geneSets, length)
+    geneSet_size <- lengths(geneSets)
     idx <-  minGSSize <= geneSet_size & geneSet_size <= maxGSSize
     return(idx)
 }
@@ -92,7 +92,7 @@ validate_gene_sets <- function(gene_sets) {
         if (!is.character(x)) {
             stop("Each element in gene_sets must be a character vector")
         }
-        unique(x)
+        unique(x[!is.na(x)])
     })
     return(gene_sets)
 }
@@ -181,8 +181,8 @@ gsea_leading_edge_details <- function(geneList, geneSet, exponent, scoreType) {
     }
 
     hit_inc <- (weights * in_set) / N_R
-    miss_inc <- if (N_miss == 0) rep(0, N) else (!in_set) / N_miss
-    running <- cumsum(hit_inc) - cumsum(miss_inc)
+    miss_cum <- if (N_miss == 0) rep(0, N) else cumsum(!in_set) / N_miss
+    running <- cumsum(hit_inc) - miss_cum
 
     if (any(!is.finite(running))) {
         return(list(rank = 0L, leading_edge = "tags=0%, list=0%, signal=0%", core_enrichment = ""))

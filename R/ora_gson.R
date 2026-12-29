@@ -37,17 +37,24 @@ ora_gson <- function(gene,
 
     ## query external ID to Term ID
     gene <- as.character(unique(gene))
+    gene <- gene[!is.na(gene)]
     
-    # Extract gene sets from GSON
+    # Extract gene sets from GSON and drop incomplete rows
     gsid2gene <- gson@gsid2gene
+    valid_rows <- !is.na(gsid2gene$gsid) & !is.na(gsid2gene$gene)
+    if (!all(valid_rows)) {
+        gsid2gene <- gsid2gene[valid_rows, , drop = FALSE]
+    }
     
     # ID Match Check
-    if (!check_gene_id(gene, gsid2gene)) {
+    if (length(gene) == 0L || nrow(gsid2gene) == 0L || !check_gene_id(gene, gsid2gene)) {
         return(NULL)
     }
 
     # Handle universe
-    annotatedGenes <- unique(gsid2gene$gene)
+    gs_chr <- as.character(gsid2gene$gsid)
+    gn_chr <- as.character(gsid2gene$gene)
+    annotatedGenes <- unique(gn_chr)
     extID <- annotatedGenes
     if (missing(universe))
         universe <- NULL
@@ -72,6 +79,7 @@ ora_gson <- function(gene,
         }
 
         if (!is.null(universe)) {
+            universe <- unique(universe[!is.na(universe)])
             force_universe <- getOption("enrichment_force_universe", FALSE)
             if (force_universe) {
                 extID <- universe
@@ -81,18 +89,22 @@ ora_gson <- function(gene,
         }
     }
 
-    # Prepare Gene Sets
-    geneSets <- split(gsid2gene$gene, gsid2gene$gsid)
-    ## Intersect the gene sets with the background only when the background was
-    ## actually RESTRICTED. An intersection with the full annotated gene list is
-    ## the identity -- the sets come from that same table -- but it is not free:
-    ## base `intersect()` hashes `extID` once per set, measured at 20 s for the
-    ## 14,209 human GO BP sets (PBMC 10k, 2026-10-18), and ORA runs once per
-    ## cluster in compareCluster(). Note that clusterProfiler passes the full
-    ## annotated list EXPLICITLY when the caller supplies no universe, so
-    ## `universe != NULL` alone is not the right test; `extID` is shorter than
-    ## the annotated set only when a universe actually removed genes.
-    if (!is.null(universe) && length(extID) < length(annotatedGenes)) {
+    if (length(extID) == 0L) {
+        return(NULL)
+    }
+
+    # Deduplicate (gsid, gene) pairs once before splitting so duplicate rows in
+    # GSON never inflate minGSSize/maxGSSize filtering, @geneSets, zScore or oddsRatio.
+    gs_int <- match(gs_chr, unique(gs_chr))
+    gn_int <- match(gn_chr, annotatedGenes)
+    stride <- as.double(length(annotatedGenes)) + 1.0
+    pair_keep <- !duplicated(as.double(gs_int - 1L) * stride + as.double(gn_int))
+    geneSets <- split(gn_chr[pair_keep], gs_chr[pair_keep])
+
+    ## Intersect the gene sets with the background whenever any annotated gene was
+    ## excluded by `extID` (including under `enrichment_force_universe = TRUE`
+    ## when `extID` adds unannotated genes while dropping some annotated ones).
+    if (!is.null(universe) && !all(annotatedGenes %in% extID)) {
         geneSets <- filter_gene_sets(geneSets, extID)
     }
     
@@ -179,36 +191,23 @@ ora_gson <- function(gene,
     # Calculate qvalue
     ora_res$qvalue <- calculate_qvalue(ora_res$pvalue)
 
-    # Calculate zScore
-    # Need k, M, n, N    
-    N <- length(extID)
-    n <- length(intersect(gene, extID))
-    k <- ora_res$Count
-    
-    # M = size of gene set (in universe)
-    # Map ID to M
-    # ora_res$ID should match names(geneSets)
-    M <- sapply(geneSets[ora_res$ID], length)
+    # Calculate zScore & oddsRatio using the exact engine denominators
+    N <- as.numeric(ora_res$UniverseSize)
+    n <- as.numeric(ora_res$DESize)
+    k <- as.numeric(ora_res$Count)
+    M <- as.numeric(ora_res$SetSize)
     
     mu <- M * n / N
     sigma <- mu * (N - n) * (N - M) / N / (N - 1)
     ## A set that covers the whole universe (or a query that does) gives
     ## sigma = 0; sqrt(0) then turns 0/0 into NaN instead of an explicit
     ## "not estimable". Match the converter's guard so the column stays NA.
-    sigma[sigma <= 0] <- NA_real_
+    sigma[is.na(sigma) | sigma <= 0] <- NA_real_
     zScore <- (k - mu) / sqrt(sigma)
     ora_res$zScore <- zScore
 
     ## Fisher's exact odds ratio: what fisher.test()$estimate reports for the 2x2
-    ## table below. FoldEnrichment is a ratio of proportions, whereas the odds
-    ## ratio is the effect size the test itself is built on, so it is worth
-    ## exposing next to it.
-    ##
-    ##            in gene set   not in gene set
-    ##  in list        k            n - k
-    ##  not in list  M - k     N - M - n + k
-    ##
-    ## A zero cell gives 0 or Inf, exactly as fisher.test() does.
+    ## table below. A zero cell gives 0 or Inf, exactly as fisher.test() does.
     ora_res$oddsRatio <- (k * (N - M - n + k)) / ((n - k) * (M - k))
 
     # Add Description

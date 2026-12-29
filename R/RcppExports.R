@@ -25,6 +25,10 @@ gsea_es_all_cpp <- function(stats, gene_sets, exponent, scoreType) {
     .Call(`_enrichit_gsea_es_all_cpp`, stats, gene_sets, exponent, scoreType)
 }
 
+gsea_leading_edge_batch_cpp <- function(stats, gene_sets, exponent, scoreType) {
+    .Call(`_enrichit_gsea_leading_edge_batch_cpp`, stats, gene_sets, exponent, scoreType)
+}
+
 #' Random Walk with Restart using Eigen Sparse Matrix
 #'
 #' @param A column-normalized sparse matrix

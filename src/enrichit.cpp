@@ -1,5 +1,5 @@
 #include "enrichit.h"
-#include <sstream>
+#include <algorithm>
 
 namespace enrichit {
 
@@ -16,86 +16,87 @@ Rcpp::DataFrame ora(const Rcpp::CharacterVector& gene,
     Rcpp::CharacterVector gene_id(n_sets);
     Rcpp::IntegerVector universe_size(n_sets);
     
-    // Unique DE genes, in input order. Two ordering traps live here:
-    // `Rcpp::unique()` does not preserve input order (it is hash-based), and
-    // iterating a std::unordered_set is not stable across processes. Together
-    // they made the same analysis return geneID genes in a different order in
-    // different processes (measured 2026-10-18). Deduplicate explicitly while
-    // walking the input, and build geneID from that vector.
+    // Map unique non-NA universe genes to dense integer IDs [0, N).
+    // Skipping NA_STRING prevents Rcpp::as<std::string> from turning missing
+    // values into a fabricated literal gene "NA", while genuine gene symbols
+    // named "NA" (non-NA_STRING) remain intact.
+    SexpStringMap bg_map;
+    int N = bg_map.build_dense(universe);
+    
+    // Unique non-NA DE genes present in universe, preserving exact caller input order.
+    // Two ordering traps live here: `Rcpp::unique()` does not preserve input order
+    // (it is hash-based), and iterating a std::unordered_set is not stable across
+    // processes (measured 2026-10-18). Sorting hit ranks restores exact input order.
+    std::vector<int> de_rank(N, -1);
     std::vector<std::string> de_genes;
-    {
-        std::unordered_set<std::string> seen;
-        for (int i = 0; i < gene.size(); ++i) {
-            std::string g = Rcpp::as<std::string>(gene[i]);
-            if (seen.insert(g).second) {
-                de_genes.push_back(g);
-            }
+    de_genes.reserve(static_cast<size_t>(gene.size()));
+    for (R_xlen_t i = 0; i < gene.size(); ++i) {
+        SEXP s = STRING_ELT(gene, i);
+        int uid = bg_map.find(s);
+        if (uid >= 0 && de_rank[uid] < 0) {
+            de_rank[uid] = static_cast<int>(de_genes.size());
+            de_genes.emplace_back(Rf_translateCharUTF8(s));
         }
     }
+    int K = static_cast<int>(de_genes.size());
     
-    // Convert universe to hash set
-    Rcpp::CharacterVector bg_genes = Rcpp::unique(universe);
-    std::unordered_set<std::string> bg_set;
-    for (int i = 0; i < bg_genes.size(); ++i) {
-        bg_set.insert(Rcpp::as<std::string>(bg_genes[i]));
-    }
+    // Reusable generation-stamped array and hit buffer: 0 hash-table allocations per set
+    std::vector<int> seen_stamp(N, 0);
+    std::vector<int> hit_ranks;
+    hit_ranks.reserve(256);
+    std::string id_buf;
+    id_buf.reserve(1024);
     
-    // Total genes in universe
-    int N = bg_set.size();
-    // DE genes in universe
-    int K = 0;
-    for (int i = 0; i < (int)de_genes.size(); ++i) {
-        if (bg_set.find(de_genes[i]) != bg_set.end()) {
-            ++K;
-        }
-    }
-    
-    // Process each gene set
     for (int i = 0; i < n_sets; ++i) {
         Rcpp::CharacterVector gs = gene_sets[i];
-        std::unordered_set<std::string> gs_set;
-        for (int j = 0; j < gs.size(); ++j) {
-            gs_set.insert(Rcpp::as<std::string>(gs[j]));
-        }
+        int stamp = i + 1;
+        int M = 0;
+        hit_ranks.clear();
         
-        // Intersection with universe
-        std::unordered_set<std::string> gs_bg;
-        for (const auto& gene : gs_set) {
-            if (bg_set.find(gene) != bg_set.end()) {
-                gs_bg.insert(gene);
+        for (R_xlen_t j = 0; j < gs.size(); ++j) {
+            int uid = bg_map.find(STRING_ELT(gs, j));
+            if (uid >= 0 && seen_stamp[uid] != stamp) {
+                seen_stamp[uid] = stamp;
+                ++M;
+                int r = de_rank[uid];
+                if (r >= 0) {
+                    hit_ranks.push_back(r);
+                }
             }
         }
         
-        int M = gs_bg.size(); // gene set size in universe
+        int count = static_cast<int>(hit_ranks.size());
         set_size[i] = M;
         universe_size[i] = N;
-        
-        // Count overlap (DE genes in this gene set) and collect IDs
-        int count = 0;
-        std::stringstream ss;
-        bool first = true;
-        
-        // Walk the input gene order, not the hash set, so the result is
-        // reproducible across processes and the ID column follows the order
-        // the caller supplied.
-        for (int j = 0; j < (int)de_genes.size(); ++j) {
-            const std::string& gene = de_genes[j];
-            if (gs_bg.find(gene) != gs_bg.end()) {
-                ++count;
-                if (!first) ss << "/";
-                ss << gene;
-                first = false;
-            }
-        }
         overlap[i] = count;
         de_size[i] = K;
-        gene_id[i] = ss.str();
         
-        // Calculate Fisher's exact test p-value
-        int m = M;      // total in gene set (in universe)
-        int n = N - M;  // total NOT in gene set (in universe)
-        int k = K;      // total DE genes (in universe)
-        double p_val = R::phyper((double)(count - 1), (double)m, (double)n, (double)k, 0, 0);
+        if (count == 0) {
+            gene_id[i] = "";
+            p_value[i] = 1.0;
+            continue;
+        }
+        
+        std::sort(hit_ranks.begin(), hit_ranks.end());
+        size_t total_chars = static_cast<size_t>(count - 1);
+        for (int r : hit_ranks) {
+            total_chars += de_genes[r].size();
+        }
+        id_buf.clear();
+        if (id_buf.capacity() < total_chars) {
+            id_buf.reserve(total_chars);
+        }
+        for (int idx = 0; idx < count; ++idx) {
+            if (idx > 0) id_buf.push_back('/');
+            id_buf.append(de_genes[hit_ranks[idx]]);
+        }
+        gene_id[i] = Rf_mkCharLenCE(id_buf.data(), static_cast<int>(id_buf.size()), CE_UTF8);
+        
+        // Calculate Fisher's exact test upper-tail p-value
+        double p_val = R::phyper(static_cast<double>(count - 1),
+                                 static_cast<double>(M),
+                                 static_cast<double>(N - M),
+                                 static_cast<double>(K), 0, 0);
         if (p_val < 0.0) p_val = 0.0;
         if (p_val > 1.0) p_val = 1.0;
         p_value[i] = p_val;

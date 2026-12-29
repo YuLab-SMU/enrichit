@@ -398,19 +398,18 @@ build_nsea_result <- function(base_result,
     ranked <- perm_test$ranked
     gs <- perm_test$gs
     
-    ledge <- lapply(gs, function(g) {
-        gsea_leading_edge_details(ranked, g, exponent = exponent, scoreType = scoreType)
-    })
-    
+    ledge <- gsea_leading_edge_batch_cpp(ranked, unname(gs),
+                                         exponent = exponent, scoreType = scoreType)
+
     df <- data.frame(
         ID = perm_test$ids,
         setSize = perm_test$sizes,
         enrichmentScore = perm_test$es,
         NES = perm_test$nes,
         pvalue = perm_test$pvalue,
-        rank = vapply(ledge, `[[`, integer(1), "rank"),
-        leading_edge = vapply(ledge, `[[`, character(1), "leading_edge"),
-        core_enrichment = vapply(ledge, `[[`, character(1), "core_enrichment"),
+        rank = ledge$rank,
+        leading_edge = ledge$leading_edge,
+        core_enrichment = ledge$core_enrichment,
         stringsAsFactors = FALSE
     )
     

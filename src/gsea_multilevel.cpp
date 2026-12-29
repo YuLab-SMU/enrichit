@@ -6,6 +6,7 @@
  */
 
 #include "gsea_multilevel.h"
+#include "enrichit.h"
 #include <Rcpp.h>
 #include <algorithm>
 #include <numeric>
@@ -532,10 +533,8 @@ Rcpp::DataFrame gsea_multilevel_cpp(const Rcpp::NumericVector& geneList,
     std::reverse(negRanks.begin(), negRanks.end());
     
     Rcpp::CharacterVector gene_names = geneList.names();
-    std::unordered_map<std::string, int> gene_map;
-    for (int i = 0; i < n_genes; ++i) {
-        gene_map[Rcpp::as<std::string>(gene_names[i])] = i;
-    }
+    SexpStringMap gene_map;
+    gene_map.build_positional(gene_names);
     
     // Calculate ES and group by size
     struct PathwayInfo {
@@ -556,13 +555,15 @@ Rcpp::DataFrame gsea_multilevel_cpp(const Rcpp::NumericVector& geneList,
     for (int i = 0; i < n_sets; ++i) {
         Rcpp::CharacterVector gs = gene_sets[i];
         std::vector<int> sample;
-        for (int j = 0; j < gs.size(); ++j) {
-            std::string g = Rcpp::as<std::string>(gs[j]);
-            if (gene_map.find(g) != gene_map.end()) {
-                sample.push_back(gene_map[g]);
+        sample.reserve(static_cast<size_t>(gs.size()));
+        for (R_xlen_t j = 0; j < gs.size(); ++j) {
+            int pos = gene_map.find(STRING_ELT(gs, j));
+            if (pos >= 0) {
+                sample.push_back(pos);
             }
         }
         std::sort(sample.begin(), sample.end());
+        sample.erase(std::unique(sample.begin(), sample.end()), sample.end());
         
         if (sample.size() > 0) {
             std::pair<score_t, score_t> s = calcSignedES(posRanks, sample);

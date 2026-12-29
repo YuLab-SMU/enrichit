@@ -159,15 +159,28 @@ bayes_enrich <- function(x,
         stringsAsFactors = FALSE
     )
 
+    bayes_cols <- c("posterior", "posterior_odds", "bayes_rank",
+                    "bayes_active", "bayes_covered_gene", "bayes_covered_count")
+    existing_bayes <- intersect(bayes_cols, names(all_res))
+    if (length(existing_bayes) > 0L) {
+        all_res <- all_res[, setdiff(names(all_res), existing_bayes), drop = FALSE]
+    }
+    orig_rn <- rownames(all_res)
+
     res <- merge(all_res, out, by = "ID", all.x = TRUE, sort = FALSE)
     ord <- match(all_res$ID, res$ID)
     res <- res[ord, , drop = FALSE]
+    if (length(orig_rn) == nrow(res) && !anyDuplicated(orig_rn)) {
+        rownames(res) <- orig_rn
+    }
 
     x@result <- res
-    x@method <- if (length(x@method)) {
-        paste0(x@method, "; bayes_enrich")
+    if (length(x@method) && nzchar(x@method[[1L]])) {
+        if (!grepl("(^|; )bayes_enrich($|; )", x@method[[1L]])) {
+            x@method <- paste0(x@method[[1L]], "; bayes_enrich")
+        }
     } else {
-        "bayes_enrich"
+        x@method <- "bayes_enrich"
     }
     x
 }
@@ -336,43 +349,31 @@ bayes_summary <- function(x, active = FALSE, n = Inf) {
 
     log_prior_on <- log(prior)
     log_prior_off <- log1p(-prior)
-    log_fp <- log(false_positive)
-    log_tn <- log1p(-false_positive)
-    log_tp <- log1p(-false_negative)
-    log_fn <- log(false_negative)
+    prior_delta_on <- log_prior_on - log_prior_off
+    prior_delta_off <- log_prior_off - log_prior_on
+    delta_obs <- log1p(-false_negative) - log(false_positive)
+    delta_unobs <- log(false_negative) - log1p(-false_positive)
+    flip_delta <- ifelse(y, delta_obs, delta_unobs)
 
-    gene_loglik <- function(cc, idx = NULL) {
-        yy <- if (is.null(idx)) y else y[idx]
-        covered <- cc > 0L
-        ifelse(yy & covered, log_tp,
-            ifelse(yy & !covered, log_fp,
-                ifelse(!yy & covered, log_fn, log_tn)))
-    }
-
-    current_gene_score <- gene_loglik(cover_count)
     kept <- integer(n_terms)
     n_kept <- 0L
 
     for (iter in seq_len(n_iter)) {
         j <- sample.int(n_terms, 1L)
         affected <- term_genes[[j]]
-        proposal_cover <- cover_count
+        cc_aff <- cover_count[affected]
         if (!active[j]) {
-            proposal_cover[affected] <- proposal_cover[affected] + 1L
-            prior_delta <- log_prior_on - log_prior_off
+            score_delta <- sum(flip_delta[affected[cc_aff == 0L]]) + prior_delta_on
+            if (log(stats::runif(1L)) < score_delta) {
+                active[j] <- TRUE
+                cover_count[affected] <- cc_aff + 1L
+            }
         } else {
-            proposal_cover[affected] <- proposal_cover[affected] - 1L
-            prior_delta <- log_prior_off - log_prior_on
-        }
-
-        proposal_gene_score <- gene_loglik(proposal_cover[affected], affected)
-        score_delta <- sum(proposal_gene_score - current_gene_score[affected]) +
-            prior_delta
-
-        if (log(stats::runif(1L)) < score_delta) {
-            active[j] <- !active[j]
-            cover_count <- proposal_cover
-            current_gene_score[affected] <- proposal_gene_score
+            score_delta <- -sum(flip_delta[affected[cc_aff == 1L]]) + prior_delta_off
+            if (log(stats::runif(1L)) < score_delta) {
+                active[j] <- FALSE
+                cover_count[affected] <- cc_aff - 1L
+            }
         }
 
         if (iter > burnin && ((iter - burnin) %% thin == 0L)) {
