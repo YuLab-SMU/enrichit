@@ -1,10 +1,9 @@
 # enrichit 0.2.8.002
 
-- `ora_gson()`, `ora()`, and C++ ORA/GSEA engines now strip `NA_character_` cleanly (while keeping literal `"NA"` symbols) and deduplicate `(gsid, gene)` pairs before counting `SetSize`, `zScore`, and `oddsRatio` (2026-12-28)
-- `gsea()` validates `nPermSimple` up front, guards degenerate zero-sum/non-finite weights and NES means in sparse rankings, and replaces the per-set R leading-edge loop with a batched C++ kernel (`gsea_leading_edge_batch_cpp()`) producing identical output (2026-12-28)
-- `bayes_enrich()` is now idempotent on repeated calls (dropping previous Bayesian columns, preserving row names, and avoiding duplicate method tags) and uses zero-copy differential log-likelihood updates with identical RNG draws (2026-12-28)
-- `setReadable()` avoids hyphen key collisions on `compareClusterResult` objects and handles empty result tables safely (2026-12-28)
-- Leading-edge rank and core genes now use identical `long double` hit accumulation and integer miss-count division in both R and C++ paths, and `setReadable()`/`geneInCategory()` work on `compareClusterResult` objects even when `enrichplot` is not attached (2026-12-28)
+- `ora_gson()`, `gsea_gson()`, `ora()`, and C++ ORA/GSEA engines strip `NA_character_` cleanly (while keeping literal `"NA"` gene symbols), deduplicate `(gsid, gene)` pairs via a zero-copy C++ CSR extractor (`gson_extract_sets_cpp()`), and accelerate universe filtering (`filter_gene_sets_cpp()`) (2026-12-29)
+- `gsea()` validates `nPermSimple` up front, guards non-finite weights and degenerate zero-sum permutation means in `NES`, and replaces the per-set R leading-edge loop with a batched C++ kernel (`gsea_leading_edge_batch_cpp()`) matching R bit-for-bit (2026-12-29)
+- `bayes_enrich()` is idempotent on repeated calls (replacing existing Bayesian columns, preserving row names, and avoiding duplicate method tags) and uses zero-copy differential log-likelihood updates with identical RNG draws (2026-12-29)
+- `setReadable()` avoids hyphen key collisions on `compareClusterResult` objects, handles empty result tables safely, and works via `geneInCategory()` without `enrichplot` attached (2026-12-29)
 
 # enrichit 0.2.8.001
 

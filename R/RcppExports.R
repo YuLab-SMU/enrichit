@@ -5,6 +5,14 @@ ora_cpp <- function(gene, universe, gene_sets, gene_set_names) {
     .Call(`_enrichit_ora_cpp`, gene, universe, gene_sets, gene_set_names)
 }
 
+gson_extract_sets_cpp <- function(gsid, gene) {
+    .Call(`_enrichit_gson_extract_sets_cpp`, gsid, gene)
+}
+
+filter_gene_sets_cpp <- function(gene_sets, universe) {
+    .Call(`_enrichit_filter_gene_sets_cpp`, gene_sets, universe)
+}
+
 gsea_cpp <- function(stats, gene_sets, gene_set_names, nPerm = 1000L, exponent = 1.0, method = "sample", seed = 12345L) {
     .Call(`_enrichit_gsea_cpp`, stats, gene_sets, gene_set_names, nPerm, exponent, method, seed)
 }

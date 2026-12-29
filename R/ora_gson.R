@@ -38,24 +38,21 @@ ora_gson <- function(gene,
     ## query external ID to Term ID
     gene <- as.character(unique(gene))
     gene <- gene[!is.na(gene)]
-    
-    # Extract gene sets from GSON and drop incomplete rows
-    gsid2gene <- gson@gsid2gene
-    valid_rows <- !is.na(gsid2gene$gsid) & !is.na(gsid2gene$gene)
-    if (!all(valid_rows)) {
-        gsid2gene <- gsid2gene[valid_rows, , drop = FALSE]
-    }
-    
-    # ID Match Check
-    if (length(gene) == 0L || nrow(gsid2gene) == 0L || !check_gene_id(gene, gsid2gene)) {
+    if (length(gene) == 0L) {
         return(NULL)
     }
 
+    # Extract deduplicated, NA-free gene sets and unique annotated genes in C++
+    ex <- extract_gson_sets(gson@gsid2gene)
+    annotatedGenes <- ex$annotatedGenes
+    if (length(annotatedGenes) == 0L || !check_gene_id(gene, annotatedGenes)) {
+        return(NULL)
+    }
+    geneSets <- ex$geneSets
+
     # Handle universe
-    gs_chr <- as.character(gsid2gene$gsid)
-    gn_chr <- as.character(gsid2gene$gene)
-    annotatedGenes <- unique(gn_chr)
     extID <- annotatedGenes
+    force_universe <- FALSE
     if (missing(universe))
         universe <- NULL
     if(!is.null(universe)) {
@@ -80,7 +77,7 @@ ora_gson <- function(gene,
 
         if (!is.null(universe)) {
             universe <- unique(universe[!is.na(universe)])
-            force_universe <- getOption("enrichment_force_universe", FALSE)
+            force_universe <- isTRUE(getOption("enrichment_force_universe", FALSE))
             if (force_universe) {
                 extID <- universe
             } else {
@@ -93,32 +90,16 @@ ora_gson <- function(gene,
         return(NULL)
     }
 
-    # Deduplicate (gsid, gene) pairs once before splitting so duplicate rows in
-    # GSON never inflate minGSSize/maxGSSize filtering, @geneSets, zScore or oddsRatio.
-    # Sort unique IDs once and construct factor codes directly so split.default()
-    # avoids re-sorting and re-matching the entire table.
-    gs_lv <- sort(unique(gs_chr))
-    gs_int <- match(gs_chr, gs_lv)
-    gn_int <- match(gn_chr, annotatedGenes)
-    stride <- as.double(length(annotatedGenes)) + 1.0
-    pair_keep <- !duplicated(as.double(gs_int - 1L) * stride + as.double(gn_int))
-    if (all(pair_keep)) {
-        gs_code <- gs_int
-        gn_keep <- gn_chr
-    } else {
-        gs_code <- gs_int[pair_keep]
-        gn_keep <- gn_chr[pair_keep]
-    }
-    geneSets <- split.default(gn_keep, structure(gs_code, levels = gs_lv, class = "factor"))
-
     ## Intersect the gene sets with the background only when the background was
-    ## actually RESTRICTED. Base `intersect()` hashes `extID` once per set
-    ## (expensive across 14k+ GO sets when ORA runs once per cluster in
-    ## compareCluster()), so skip it when `extID` covers all annotated genes.
-    ## Check `!all(annotatedGenes %in% extID)` rather than length alone so
-    ## `enrichment_force_universe = TRUE` (which can add unannotated genes
-    ## while dropping annotated ones) still triggers filtering.
-    if (!is.null(universe) && !all(annotatedGenes %in% extID)) {
+    ## actually RESTRICTED. When `force_universe` is FALSE, `extID` is already
+    ## `intersect(annotatedGenes, universe)`, so `length(extID) < length(annotatedGenes)`
+    ## tests restriction in O(1); only `force_universe = TRUE` can add unannotated
+    ## genes while dropping annotated ones.
+    need_filter <- !is.null(universe) && (
+        if (force_universe) !all(annotatedGenes %in% extID)
+        else length(extID) < length(annotatedGenes)
+    )
+    if (need_filter) {
         geneSets <- filter_gene_sets(geneSets, extID)
     }
     
@@ -131,8 +112,10 @@ ora_gson <- function(gene,
         return (NULL)
     }
     geneSets <- geneSets[idx]
+    attr(geneSets, ".enrichit_clean") <- TRUE
 
     ora_res <- ora(gene, geneSets, universe = extID, weight = weight)
+    attr(geneSets, ".enrichit_clean") <- NULL
 
     if (is.null(ora_res) || nrow(ora_res) == 0) {
         return(NULL)

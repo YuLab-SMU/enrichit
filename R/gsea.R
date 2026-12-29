@@ -467,18 +467,14 @@ gsea_gson <- function(geneList,
 
     ## query external ID to Term ID
     gene <- names(geneList)
-    
-    # Extract gene sets from GSON
-    gsid2gene <- gson@gsid2gene
-    
-    # ID Match Check
-    if (!check_gene_id(gene, gsid2gene)) {
+
+    # Extract deduplicated, NA-free gene sets and unique annotated genes in C++
+    ex <- extract_gson_sets(gson@gsid2gene)
+    if (length(ex$annotatedGenes) == 0L || !check_gene_id(gene, ex$annotatedGenes)) {
         return(NULL)
     }
+    geneSets <- ex$geneSets
 
-    # Prepare Gene Sets
-    geneSets <- split(gsid2gene$gene, gsid2gene$gsid)
-    
     gsea_res <- gsea(geneList = geneList, 
                      gene_sets = geneSets, 
                      weight = weight,
@@ -494,6 +490,7 @@ gsea_gson <- function(geneList,
                      seed = seed,
                      verbose = verbose,
                      ...)
+    attr(geneSets, ".enrichit_clean") <- NULL
                      
     ## The `rank` column refers to the vector gsea() actually ranked (post-weight,
     ## re-sorted and subset). When a weight reorders or subsets the genes, the

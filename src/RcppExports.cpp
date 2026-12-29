@@ -25,6 +25,30 @@ BEGIN_RCPP
     return rcpp_result_gen;
 END_RCPP
 }
+// gson_extract_sets_cpp
+Rcpp::List gson_extract_sets_cpp(const Rcpp::CharacterVector& gsid, const Rcpp::CharacterVector& gene);
+RcppExport SEXP _enrichit_gson_extract_sets_cpp(SEXP gsidSEXP, SEXP geneSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::CharacterVector& >::type gsid(gsidSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::CharacterVector& >::type gene(geneSEXP);
+    rcpp_result_gen = Rcpp::wrap(gson_extract_sets_cpp(gsid, gene));
+    return rcpp_result_gen;
+END_RCPP
+}
+// filter_gene_sets_cpp
+Rcpp::List filter_gene_sets_cpp(const Rcpp::List& gene_sets, const Rcpp::CharacterVector& universe);
+RcppExport SEXP _enrichit_filter_gene_sets_cpp(SEXP gene_setsSEXP, SEXP universeSEXP) {
+BEGIN_RCPP
+    Rcpp::RObject rcpp_result_gen;
+    Rcpp::RNGScope rcpp_rngScope_gen;
+    Rcpp::traits::input_parameter< const Rcpp::List& >::type gene_sets(gene_setsSEXP);
+    Rcpp::traits::input_parameter< const Rcpp::CharacterVector& >::type universe(universeSEXP);
+    rcpp_result_gen = Rcpp::wrap(filter_gene_sets_cpp(gene_sets, universe));
+    return rcpp_result_gen;
+END_RCPP
+}
 // gsea_cpp
 Rcpp::DataFrame gsea_cpp(const Rcpp::NumericVector& stats, const Rcpp::List& gene_sets, const Rcpp::CharacterVector& gene_set_names, int nPerm, double exponent, std::string method, int seed);
 RcppExport SEXP _enrichit_gsea_cpp(SEXP statsSEXP, SEXP gene_setsSEXP, SEXP gene_set_namesSEXP, SEXP nPermSEXP, SEXP exponentSEXP, SEXP methodSEXP, SEXP seedSEXP) {
@@ -143,6 +167,8 @@ END_RCPP
 
 static const R_CallMethodDef CallEntries[] = {
     {"_enrichit_ora_cpp", (DL_FUNC) &_enrichit_ora_cpp, 4},
+    {"_enrichit_gson_extract_sets_cpp", (DL_FUNC) &_enrichit_gson_extract_sets_cpp, 2},
+    {"_enrichit_filter_gene_sets_cpp", (DL_FUNC) &_enrichit_filter_gene_sets_cpp, 2},
     {"_enrichit_gsea_cpp", (DL_FUNC) &_enrichit_gsea_cpp, 7},
     {"_enrichit_gsea_adaptive_cpp", (DL_FUNC) &_enrichit_gsea_adaptive_cpp, 9},
     {"_enrichit_gsea_multilevel_cpp", (DL_FUNC) &_enrichit_gsea_multilevel_cpp, 13},

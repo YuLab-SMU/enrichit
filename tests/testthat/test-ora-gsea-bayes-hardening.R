@@ -257,3 +257,63 @@ test_that("setReadable avoids hyphen key collisions in compareClusterResult", {
     res <- enrichit::setReadable(cc, gene2Symbol = g2s)
     expect_identical(res@compareClusterResult$geneID, c("GENE1/GENE2", "GENE3/GENE4"))
 })
+
+test_that("gsea_gson cleans duplicate and NA_character_ rows in @geneSets without extra attributes", {
+    genes <- paste0("G", 1:40)
+    gsid2gene <- data.frame(
+        gsid = c(rep("P1", 15), "P1", "P1", rep("P2", 15), NA_character_),
+        gene = c(genes[1:15], "G1", NA_character_, genes[26:40], "G2"),
+        stringsAsFactors = FALSE
+    )
+    g <- gson::gson(
+        gsid2gene = gsid2gene,
+        gsid2name = data.frame(gsid = c("P1", "P2"), name = c("Path 1", "Path 2"), stringsAsFactors = FALSE),
+        species = "test", gsname = "test", keytype = "SYMBOL"
+    )
+    gl <- stats::setNames(seq(20, -19, length.out = 40), genes)
+    res <- enrichit::gsea_gson(
+        gl, gson = g, minGSSize = 5, maxGSSize = 100,
+        pvalueCutoff = 1, eps = 0, seed = 42, verbose = FALSE
+    )
+    expect_s4_class(res, "gseaResult")
+    expect_null(attr(res@geneSets, ".enrichit_clean"))
+    expect_identical(res@geneSets$P1, genes[1:15])
+    expect_identical(res@geneSets$P2, genes[26:40])
+    expect_false(anyNA(unlist(res@geneSets, use.names = FALSE)))
+})
+
+test_that("filter_gene_sets C++ kernel is byte-identical to R reference across edge cases", {
+    sets <- list(
+        S1 = c("G3", "G1", "G3", NA_character_, "OUT"),
+        Empty = character(0),
+        NoHit = c("OUT1", "OUT2", NA_character_),
+        S2 = c("G2", "G4")
+    )
+    univ <- c("G1", "G2", "G3", NA_character_, "G1")
+    got <- enrichit:::filter_gene_sets(sets, univ)
+    expect_identical(names(got), names(sets))
+    expect_identical(got$S1, c("G3", "G1"))
+    expect_identical(got$Empty, character(0))
+    expect_identical(got$NoHit, character(0))
+    expect_identical(got$S2, "G2")
+    expect_identical(enrichit:::filter_gene_sets(list(), univ), list())
+})
+
+test_that("SexpStringMap matches non-ASCII gene IDs across Latin-1 and UTF-8 encodings", {
+    u8_sym <- "GENE-\u00e9"
+    Encoding(u8_sym) <- "UTF-8"
+    lat_sym <- iconv(u8_sym, from = "UTF-8", to = "latin1")
+    Encoding(lat_sym) <- "latin1"
+
+    univ <- c(paste0("G", 1:19), u8_sym)
+    sets <- list(P1 = c("G1", "G2", lat_sym, paste0("G", 3:10)))
+    de <- c("G1", lat_sym)
+
+    ora_df <- enrichit::ora(de, sets, universe = univ)
+    expect_identical(as.integer(ora_df$Count), 2L)
+    expect_identical(as.integer(ora_df$SetSize), 11L)
+
+    flt <- enrichit:::filter_gene_sets(sets, univ)
+    expect_identical(length(flt$P1), 11L)
+})
+
