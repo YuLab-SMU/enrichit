@@ -57,10 +57,12 @@ setReadable <- function(x, OrgDb = NULL, keyType="auto", toType="SYMBOL",
         return(x)
 
     gc <- geneInCategory(x)
+    res_slot <- if (isCompare) x@compareClusterResult else x@result
+    has_core <- "core_enrichment" %in% colnames(res_slot)
     if (isGSEA) {
         genes <- names(x@geneList)
     } else if (isCompare) {
-        if ("core_enrichment" %in% colnames(as.data.frame(x))) {
+        if (has_core) {
             geneslist <- x@geneClusters
             names(geneslist) <- NULL
             genes <- unique(names(unlist(geneslist)))
@@ -78,20 +80,20 @@ setReadable <- function(x, OrgDb = NULL, keyType="auto", toType="SYMBOL",
     }
 
 
-    if(isCompare) {
-        gc2 <- list()
-        k <- 1
-        for(i in seq_len(length(gc))) {
-            for(j in seq_len(length(gc[[i]]))) {
-                gc2[[k]] <- gc[[i]][[j]]
-                names(gc2)[k] <- paste(names(gc)[[i]], names(gc[[i]])[j], sep="-")
-                k <- k + 1
-            }
-        }
-        gc <- gc2
-        gc <- lapply(gc, function(i) gn[i])
+    if (isCompare) {
+        sep_key <- "\037"
         res <- x@compareClusterResult
-        gc <- gc[paste(res$Cluster, res$ID, sep= "-")]
+        lens <- lengths(gc)
+        if (sum(lens) > 0L) {
+            cl_names <- rep(names(gc), lens)
+            id_names <- unlist(lapply(gc, names), use.names = FALSE)
+            gc_flat <- unlist(gc, recursive = FALSE, use.names = FALSE)
+            names(gc_flat) <- paste(cl_names, id_names, sep = sep_key)
+            keys <- paste(as.character(res$Cluster), as.character(res$ID), sep = sep_key)
+            gc <- lapply(gc_flat[keys], function(i) gn[i])
+        } else {
+            gc <- vector("list", nrow(res))
+        }
     } else {
         gc <- lapply(gc, function(i) gn[i])
         res <- x@result
@@ -103,12 +105,14 @@ setReadable <- function(x, OrgDb = NULL, keyType="auto", toType="SYMBOL",
     ## gc <- gc[as.character(res$ID)]
 
 
-    geneID <- sapply(gc, paste0, collapse="/")
+    geneID <- vapply(gc, function(i) {
+        if (is.null(i) || length(i) == 0L) "" else paste0(i, collapse = "/")
+    }, character(1))
     # if (isGSEA) {
-    if ("core_enrichment" %in% colnames(as.data.frame(x))) {
-        res$core_enrichment <- unlist(geneID)
+    if (has_core) {
+        res$core_enrichment <- unname(geneID)
     } else {
-        res$geneID <- unlist(geneID)
+        res$geneID <- unname(geneID)
     }
     x@gene2Symbol <- gn
     x@keytype <- keyType

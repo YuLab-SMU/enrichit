@@ -40,9 +40,9 @@ ora <- function(gene, gene_sets, universe, weight = NULL) {
     
     gene_sets <- validate_gene_sets(gene_sets)
     
-    # Remove duplicates
-    gene <- unique(gene)
-    universe <- unique(universe)
+    # Remove missing values and duplicates while preserving input order
+    gene <- unique(gene[!is.na(gene)])
+    universe <- unique(universe[!is.na(universe)])
     
     gene_set_names <- names(gene_sets)
     
@@ -57,9 +57,15 @@ ora <- function(gene, gene_sets, universe, weight = NULL) {
         
         weight_map <- weight[universe]
         names(weight_map) <- universe
-        if (any(is.na(weight_map))) {
-            warning("Some background genes do not have weights. Assigning median weight.")
-            weight_map[is.na(weight_map)] <- median(weight, na.rm = TRUE)
+        finite_input <- weight[is.finite(weight)]
+        if (any(!is.finite(weight_map))) {
+            if (!any(is.finite(weight) & weight > 0)) {
+                stop("weight must contain at least one finite positive value; ",
+                     "cannot run weighted ORA when all background weights are ",
+                     "non-positive or non-finite")
+            }
+            warning("Some background genes do not have finite weights. Assigning median weight.")
+            weight_map[!is.finite(weight_map)] <- stats::median(finite_input, na.rm = TRUE)
         }
         ## BiasedUrn needs strictly positive, finite odds weights. If every
         ## background weight is non-positive (or non-finite) the mean ratio
@@ -80,33 +86,38 @@ ora <- function(gene, gene_sets, universe, weight = NULL) {
         ## total: sum(w_out) = w_total - sum(w_in). Computing the total once
         ## avoids re-scanning the whole universe (intersect + setdiff + mean)
         ## for every gene set; the odds are numerically the same.
+        ## Intersect all gene sets with universe in one vectorized pass and index
+        ## positionally (`gs_in_univ[[i]]`) so duplicate/empty GeneSet names never
+        ## cross-contaminate m1 against row i's DEInSet.
+        gs_in_univ <- filter_gene_sets(gene_sets, universe)
         w_total <- sum(weight_map, na.rm = TRUE)
+        n_univ <- length(universe)
         pvals <- numeric(nrow(result))
         for (i in seq_len(nrow(result))) {
-            gs_name <- result$GeneSet[i]
-            gset <- gene_sets[[gs_name]]
-            genes_in_set <- intersect(gset, universe)
+            genes_in_set <- gs_in_univ[[i]]
 
             m1 <- length(genes_in_set)
-            m2 <- length(universe) - m1
+            m2 <- n_univ - m1
             x <- result$DEInSet[i]
             n <- result$DESize[i]
 
-            if (m1 == 0 || x == 0) {
+            ## m2 == 0 means the gene set covers the entire universe: every draw
+            ## from the universe is deterministically in the set (P(X >= x) = 1).
+            if (m1 == 0L || x == 0L || m2 == 0L) {
                 pvals[i] <- 1.0
                 next
             }
 
             sum_in <- sum(weight_map[genes_in_set], na.rm = TRUE)
             w_in <- sum_in / m1
-            w_out <- (w_total - sum_in) / m2
+            w_out <- max(w_total - sum_in, .Machine$double.eps) / m2
 
             odds <- w_in / w_out
-            if (is.na(odds) || !is.finite(odds)) odds <- 1.0
+            if (is.na(odds) || !is.finite(odds) || odds <= 0) odds <- 1.0
 
-            pvals[i] <- 1 - BiasedUrn::pWNCHypergeo(x - 1, m1, m2, n, odds)
+            pvals[i] <- BiasedUrn::pWNCHypergeo(x - 1, m1, m2, n, odds, lower.tail = FALSE)
         }
-        result$PValue <- pvals
+        result$PValue <- pmin(pmax(pvals, 0.0), 1.0)
     }
     
     # Rename columns to standard names

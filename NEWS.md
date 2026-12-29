@@ -1,3 +1,10 @@
+# enrichit 0.2.8.002
+
+- `ora_gson()`, `gsea_gson()`, `ora()`, and C++ ORA/GSEA engines strip `NA_character_` cleanly (while keeping literal `"NA"` gene symbols), deduplicate `(gsid, gene)` pairs via a zero-copy C++ CSR extractor (`gson_extract_sets_cpp()`), and accelerate universe filtering (`filter_gene_sets_cpp()`) (2026-12-29)
+- `gsea()` validates `nPermSimple` up front, guards non-finite weights and degenerate zero-sum permutation means in `NES`, and replaces the per-set R leading-edge loop with a batched C++ kernel (`gsea_leading_edge_batch_cpp()`) matching R bit-for-bit (2026-12-29)
+- `bayes_enrich()` is idempotent on repeated calls (replacing existing Bayesian columns, preserving row names, and avoiding duplicate method tags) and uses zero-copy differential log-likelihood updates with identical RNG draws (2026-12-29)
+- `setReadable()` avoids hyphen key collisions on `compareClusterResult` objects, handles empty result tables safely, and works via `geneInCategory()` without `enrichplot` attached (2026-12-29)
+
 # enrichit 0.2.8.001
 
 - `setReadable()` keeps the original gene ID when the OrgDb has no symbol for it, instead of writing `NA` into `geneID`/`core_enrichment` (enrichplot#231, 2026-12-09)

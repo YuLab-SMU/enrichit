@@ -81,6 +81,12 @@ gsea <- function(geneList, gene_sets,
     }
     nPerm <- as.integer(nPerm)
 
+    if (!is.numeric(nPermSimple) || length(nPermSimple) != 1L || !is.finite(nPermSimple) ||
+        nPermSimple < 1 || nPermSimple != floor(nPermSimple)) {
+        stop("`nPermSimple` must be a single positive integer (at least 1).", call. = FALSE)
+    }
+    nPermSimple <- as.integer(nPermSimple)
+
     gene_sets <- validate_gene_sets(gene_sets)
 
     if (!is.null(weight)) {
@@ -225,21 +231,26 @@ gsea <- function(geneList, gene_sets,
     }
 
     if (!all(c("rank", "leading_edge", "core_enrichment") %in% names(result))) {
-        ledge_rank <- integer(nrow(result))
-        ledge_str <- character(nrow(result))
-        ledge_core <- character(nrow(result))
-        for (i in seq_len(nrow(result))) {
-            sid <- result$ID[[i]]
-            gs <- gene_sets[[sid]]
-            ledge <- gsea_leading_edge_details(geneList, gs, exponent = exponent, scoreType = scoreType)
-            ledge_rank[[i]] <- ledge$rank
-            ledge_str[[i]] <- ledge$leading_edge
-            ledge_core[[i]] <- ledge$core_enrichment
+        res_ids <- as.character(result$ID)
+        if (identical(res_ids, gene_set_names)) {
+            gs_ordered <- unname(gene_sets)
+        } else {
+            m_idx <- match(res_ids, gene_set_names)
+            gs_ordered <- vector("list", length(res_ids))
+            ok_m <- !is.na(m_idx)
+            if (any(ok_m)) {
+                gs_ordered[ok_m] <- unname(gene_sets[m_idx[ok_m]])
+            }
+            if (any(!ok_m)) {
+                gs_ordered[!ok_m] <- list(character(0))
+            }
         }
+        ledge <- gsea_leading_edge_batch_cpp(geneList, gs_ordered,
+                                             exponent = exponent, scoreType = scoreType)
 
-        if (!"rank" %in% names(result)) result$rank <- ledge_rank
-        if (!"leading_edge" %in% names(result)) result$leading_edge <- ledge_str
-        if (!"core_enrichment" %in% names(result)) result$core_enrichment <- ledge_core
+        if (!"rank" %in% names(result)) result$rank <- ledge$rank
+        if (!"leading_edge" %in% names(result)) result$leading_edge <- ledge$leading_edge
+        if (!"core_enrichment" %in% names(result)) result$core_enrichment <- ledge$core_enrichment
     }
 
     # Sort by absolute NES (descending) or pvalue (ascending)
@@ -456,18 +467,14 @@ gsea_gson <- function(geneList,
 
     ## query external ID to Term ID
     gene <- names(geneList)
-    
-    # Extract gene sets from GSON
-    gsid2gene <- gson@gsid2gene
-    
-    # ID Match Check
-    if (!check_gene_id(gene, gsid2gene)) {
+
+    # Extract deduplicated, NA-free gene sets and unique annotated genes in C++
+    ex <- extract_gson_sets(gson@gsid2gene)
+    if (length(ex$annotatedGenes) == 0L || !check_gene_id(gene, ex$annotatedGenes)) {
         return(NULL)
     }
+    geneSets <- ex$geneSets
 
-    # Prepare Gene Sets
-    geneSets <- split(gsid2gene$gene, gsid2gene$gsid)
-    
     gsea_res <- gsea(geneList = geneList, 
                      gene_sets = geneSets, 
                      weight = weight,
@@ -483,6 +490,7 @@ gsea_gson <- function(geneList,
                      seed = seed,
                      verbose = verbose,
                      ...)
+    attr(geneSets, ".enrichit_clean") <- NULL
                      
     ## The `rank` column refers to the vector gsea() actually ranked (post-weight,
     ## re-sorted and subset). When a weight reorders or subsets the genes, the

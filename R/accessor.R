@@ -38,7 +38,7 @@ geneInCategory.gseaResult <- function(x)
 #' @method geneInCategory compareClusterResult
 #' @export
 geneInCategory.compareClusterResult <- function(x) {
-    x <- as.data.frame(x)
+    x <- as.data.frame(x@compareClusterResult)
     # reslist <- split(x@compareClusterResult, x@compareClusterResult$Cluster)
     reslist <- split(x, x$Cluster)
     if ("core_enrichment" %in% colnames(x)) {

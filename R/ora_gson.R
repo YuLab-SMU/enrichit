@@ -37,18 +37,22 @@ ora_gson <- function(gene,
 
     ## query external ID to Term ID
     gene <- as.character(unique(gene))
-    
-    # Extract gene sets from GSON
-    gsid2gene <- gson@gsid2gene
-    
-    # ID Match Check
-    if (!check_gene_id(gene, gsid2gene)) {
+    gene <- gene[!is.na(gene)]
+    if (length(gene) == 0L) {
         return(NULL)
     }
 
+    # Extract deduplicated, NA-free gene sets and unique annotated genes in C++
+    ex <- extract_gson_sets(gson@gsid2gene)
+    annotatedGenes <- ex$annotatedGenes
+    if (length(annotatedGenes) == 0L || !check_gene_id(gene, annotatedGenes)) {
+        return(NULL)
+    }
+    geneSets <- ex$geneSets
+
     # Handle universe
-    annotatedGenes <- unique(gsid2gene$gene)
     extID <- annotatedGenes
+    force_universe <- FALSE
     if (missing(universe))
         universe <- NULL
     if(!is.null(universe)) {
@@ -72,7 +76,8 @@ ora_gson <- function(gene,
         }
 
         if (!is.null(universe)) {
-            force_universe <- getOption("enrichment_force_universe", FALSE)
+            universe <- unique(universe[!is.na(universe)])
+            force_universe <- isTRUE(getOption("enrichment_force_universe", FALSE))
             if (force_universe) {
                 extID <- universe
             } else {
@@ -81,18 +86,20 @@ ora_gson <- function(gene,
         }
     }
 
-    # Prepare Gene Sets
-    geneSets <- split(gsid2gene$gene, gsid2gene$gsid)
+    if (length(extID) == 0L) {
+        return(NULL)
+    }
+
     ## Intersect the gene sets with the background only when the background was
-    ## actually RESTRICTED. An intersection with the full annotated gene list is
-    ## the identity -- the sets come from that same table -- but it is not free:
-    ## base `intersect()` hashes `extID` once per set, measured at 20 s for the
-    ## 14,209 human GO BP sets (PBMC 10k, 2026-10-18), and ORA runs once per
-    ## cluster in compareCluster(). Note that clusterProfiler passes the full
-    ## annotated list EXPLICITLY when the caller supplies no universe, so
-    ## `universe != NULL` alone is not the right test; `extID` is shorter than
-    ## the annotated set only when a universe actually removed genes.
-    if (!is.null(universe) && length(extID) < length(annotatedGenes)) {
+    ## actually RESTRICTED. When `force_universe` is FALSE, `extID` is already
+    ## `intersect(annotatedGenes, universe)`, so `length(extID) < length(annotatedGenes)`
+    ## tests restriction in O(1); only `force_universe = TRUE` can add unannotated
+    ## genes while dropping annotated ones.
+    need_filter <- !is.null(universe) && (
+        if (force_universe) !all(annotatedGenes %in% extID)
+        else length(extID) < length(annotatedGenes)
+    )
+    if (need_filter) {
         geneSets <- filter_gene_sets(geneSets, extID)
     }
     
@@ -105,8 +112,10 @@ ora_gson <- function(gene,
         return (NULL)
     }
     geneSets <- geneSets[idx]
+    attr(geneSets, ".enrichit_clean") <- TRUE
 
     ora_res <- ora(gene, geneSets, universe = extID, weight = weight)
+    attr(geneSets, ".enrichit_clean") <- NULL
 
     if (is.null(ora_res) || nrow(ora_res) == 0) {
         return(NULL)
@@ -179,23 +188,18 @@ ora_gson <- function(gene,
     # Calculate qvalue
     ora_res$qvalue <- calculate_qvalue(ora_res$pvalue)
 
-    # Calculate zScore
-    # Need k, M, n, N    
-    N <- length(extID)
-    n <- length(intersect(gene, extID))
-    k <- ora_res$Count
-    
-    # M = size of gene set (in universe)
-    # Map ID to M
-    # ora_res$ID should match names(geneSets)
-    M <- sapply(geneSets[ora_res$ID], length)
+    # Calculate zScore & oddsRatio using the exact engine denominators
+    N <- as.numeric(ora_res$UniverseSize)
+    n <- as.numeric(ora_res$DESize)
+    k <- as.numeric(ora_res$Count)
+    M <- as.numeric(ora_res$SetSize)
     
     mu <- M * n / N
     sigma <- mu * (N - n) * (N - M) / N / (N - 1)
     ## A set that covers the whole universe (or a query that does) gives
     ## sigma = 0; sqrt(0) then turns 0/0 into NaN instead of an explicit
     ## "not estimable". Match the converter's guard so the column stays NA.
-    sigma[sigma <= 0] <- NA_real_
+    sigma[is.na(sigma) | sigma <= 0] <- NA_real_
     zScore <- (k - mu) / sqrt(sigma)
     ora_res$zScore <- zScore
 

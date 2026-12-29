@@ -3,9 +3,17 @@
 ## package *name* and calls `packageDescription()` on it, so passing message
 ## text through it makes R warn "no package '<message>' was found".
 check_gene_id <- function(gene, gsid2gene) {
-    if (!any(gene %in% gsid2gene$gene)) {
+    ug <- if (is.data.frame(gsid2gene)) gsid2gene$gene else gsid2gene
+    has_match <- if (length(gene) == 0L || length(ug) == 0L) {
+        FALSE
+    } else if (length(gene) <= length(ug)) {
+        any(!is.na(match(ug, gene)))
+    } else {
+        any(!is.na(match(gene, ug)))
+    }
+    if (!has_match) {
         message("--> No gene can be mapped....")
-        sg <- utils::head(unique(gsid2gene$gene), 100)
+        sg <- if (is.data.frame(gsid2gene)) utils::head(unique(ug), 100) else utils::head(ug, 100)
         ## This is only a diagnostic preview. `sample()` would advance the
         ## caller's .Random.seed on a path that returns NULL, so take the
         ## first few ids in their existing (deterministic) order instead.
@@ -15,6 +23,28 @@ check_gene_id <- function(gene, gsid2gene) {
         return(FALSE)
     }
     return(TRUE)
+}
+
+extract_gson_sets <- function(gsid2gene) {
+    if (is.null(gsid2gene) || nrow(gsid2gene) == 0L) {
+        empty_sets <- structure(list(), names = character(0L))
+        return(list(geneSets = empty_sets, annotatedGenes = character(0L)))
+    }
+    gs_col <- gsid2gene$gsid
+    gn_col <- gsid2gene$gene
+    if (!is.character(gs_col)) gs_col <- as.character(gs_col)
+    if (!is.character(gn_col)) gn_col <- as.character(gn_col)
+    ex <- gson_extract_sets_cpp(gs_col, gn_col)
+    sets <- ex$sets
+    if (length(sets) > 0L) {
+        ord <- order(ex$gsids)
+        sets <- sets[ord]
+        names(sets) <- ex$gsids[ord]
+    } else {
+        names(sets) <- character(0L)
+    }
+    attr(sets, ".enrichit_clean") <- TRUE
+    list(geneSets = sets, annotatedGenes = ex$genes)
 }
 
 calculate_qvalue <- function(pvals) {
@@ -79,7 +109,7 @@ get_geneSet_index <- function(geneSets, minGSSize, maxGSSize) {
 
     ## index of geneSets in used.
     ## logical
-    geneSet_size <- sapply(geneSets, length)
+    geneSet_size <- lengths(geneSets)
     idx <-  minGSSize <= geneSet_size & geneSet_size <= maxGSSize
     return(idx)
 }
@@ -88,11 +118,15 @@ validate_gene_sets <- function(gene_sets) {
     if (!is.list(gene_sets) || is.null(names(gene_sets))) {
         stop("gene_sets must be a named list")
     }
+    if (isTRUE(attr(gene_sets, ".enrichit_clean"))) {
+        attr(gene_sets, ".enrichit_clean") <- NULL
+        return(gene_sets)
+    }
     gene_sets <- lapply(gene_sets, function(x) {
         if (!is.character(x)) {
             stop("Each element in gene_sets must be a character vector")
         }
-        unique(x)
+        unique(x[!is.na(x)])
     })
     return(gene_sets)
 }
@@ -181,8 +215,8 @@ gsea_leading_edge_details <- function(geneList, geneSet, exponent, scoreType) {
     }
 
     hit_inc <- (weights * in_set) / N_R
-    miss_inc <- if (N_miss == 0) rep(0, N) else (!in_set) / N_miss
-    running <- cumsum(hit_inc) - cumsum(miss_inc)
+    miss_cum <- if (N_miss == 0) rep(0, N) else cumsum(!in_set) / N_miss
+    running <- cumsum(hit_inc) - miss_cum
 
     if (any(!is.finite(running))) {
         return(list(rank = 0L, leading_edge = "tags=0%, list=0%, signal=0%", core_enrichment = ""))
@@ -388,12 +422,8 @@ filter_gene_sets <- function(gene_sets, universe) {
     if (!length(gene_sets)) {
         return(list())
     }
-    ids <- unlist(gene_sets, use.names = FALSE)
-    groups <- rep.int(seq_along(gene_sets), lengths(gene_sets))
-    keep <- !is.na(ids) & !is.na(match(ids, universe))
-    parts <- split(ids[keep], factor(groups[keep], levels = seq_along(gene_sets)),
-                   drop = FALSE)
-    out <- lapply(parts, unique)
-    names(out) <- names(gene_sets)
-    out
+    if (!is.character(universe)) {
+        universe <- as.character(universe)
+    }
+    filter_gene_sets_cpp(gene_sets, universe)
 }
