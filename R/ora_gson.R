@@ -95,15 +95,29 @@ ora_gson <- function(gene,
 
     # Deduplicate (gsid, gene) pairs once before splitting so duplicate rows in
     # GSON never inflate minGSSize/maxGSSize filtering, @geneSets, zScore or oddsRatio.
-    gs_int <- match(gs_chr, unique(gs_chr))
+    # Sort unique IDs once and construct factor codes directly so split.default()
+    # avoids re-sorting and re-matching the entire table.
+    gs_lv <- sort(unique(gs_chr))
+    gs_int <- match(gs_chr, gs_lv)
     gn_int <- match(gn_chr, annotatedGenes)
     stride <- as.double(length(annotatedGenes)) + 1.0
     pair_keep <- !duplicated(as.double(gs_int - 1L) * stride + as.double(gn_int))
-    geneSets <- split(gn_chr[pair_keep], gs_chr[pair_keep])
+    if (all(pair_keep)) {
+        gs_code <- gs_int
+        gn_keep <- gn_chr
+    } else {
+        gs_code <- gs_int[pair_keep]
+        gn_keep <- gn_chr[pair_keep]
+    }
+    geneSets <- split.default(gn_keep, structure(gs_code, levels = gs_lv, class = "factor"))
 
-    ## Intersect the gene sets with the background whenever any annotated gene was
-    ## excluded by `extID` (including under `enrichment_force_universe = TRUE`
-    ## when `extID` adds unannotated genes while dropping some annotated ones).
+    ## Intersect the gene sets with the background only when the background was
+    ## actually RESTRICTED. Base `intersect()` hashes `extID` once per set
+    ## (expensive across 14k+ GO sets when ORA runs once per cluster in
+    ## compareCluster()), so skip it when `extID` covers all annotated genes.
+    ## Check `!all(annotatedGenes %in% extID)` rather than length alone so
+    ## `enrichment_force_universe = TRUE` (which can add unannotated genes
+    ## while dropping annotated ones) still triggers filtering.
     if (!is.null(universe) && !all(annotatedGenes %in% extID)) {
         geneSets <- filter_gene_sets(geneSets, extID)
     }
@@ -207,7 +221,15 @@ ora_gson <- function(gene,
     ora_res$zScore <- zScore
 
     ## Fisher's exact odds ratio: what fisher.test()$estimate reports for the 2x2
-    ## table below. A zero cell gives 0 or Inf, exactly as fisher.test() does.
+    ## table below. FoldEnrichment is a ratio of proportions, whereas the odds
+    ## ratio is the effect size the test itself is built on, so it is worth
+    ## exposing next to it.
+    ##
+    ##            in gene set   not in gene set
+    ##  in list        k            n - k
+    ##  not in list  M - k     N - M - n + k
+    ##
+    ## A zero cell gives 0 or Inf, exactly as fisher.test() does.
     ora_res$oddsRatio <- (k * (N - M - n + k)) / ((n - k) * (M - k))
 
     # Add Description

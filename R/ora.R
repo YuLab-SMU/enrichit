@@ -82,6 +82,10 @@ ora <- function(gene, gene_sets, universe, weight = NULL) {
             weight_map[weight_map <= 0] <- min_pos
         }
 
+        ## The in-set and out-of-set means are complementary parts of one
+        ## total: sum(w_out) = w_total - sum(w_in). Computing the total once
+        ## avoids re-scanning the whole universe (intersect + setdiff + mean)
+        ## for every gene set; the odds are numerically the same.
         ## Intersect all gene sets with universe in one vectorized pass and index
         ## positionally (`gs_in_univ[[i]]`) so duplicate/empty GeneSet names never
         ## cross-contaminate m1 against row i's DEInSet.
